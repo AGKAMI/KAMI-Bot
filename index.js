@@ -165,7 +165,7 @@ function handleVantaNotify(req, res) {
     try {
               let waPayload;
               if (imageUrl) {
-                waPayload = { image: imageUrl, caption: String(message) };
+                waPayload = { image: { url: imageUrl }, caption: String(message) };
               } else {
                 waPayload = { text: String(message) };
               }
