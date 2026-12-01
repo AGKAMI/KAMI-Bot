@@ -181,7 +181,29 @@ async function sendVideo(sock, chatId, videoUrl, title, msg) {
     return true;
   } catch (e) {
     console.error('[TT] download/send failed:', e.message);
-    return false;
+    // Fallback: stream via URL directly — no hash check possible, but
+    // never for tikcdn (the promo-clip host).
+    if (isBlockedHost(videoUrl)) return false;
+    try {
+      const botName = config.botName.toUpperCase();
+      const caption = title
+        ? `*DOWNLOADED BY ${botName}*\n\n${title}\n_${voice.lead('affirm')}, enjoy_`
+        : `*DOWNLOADED BY ${botName}*\n_${voice.lead('affirm')}, enjoy_`;
+
+      await withTimeout(
+        sock.sendMessage(chatId, {
+          video: { url: videoUrl },
+          mimetype: 'video/mp4',
+          caption
+        }, { quoted: msg }),
+        URL_SEND_TIMEOUT_MS,
+        'URL send'
+      );
+      return true;
+    } catch (e2) {
+      console.error('[TT] URL send failed:', e2.message);
+      return false;
+    }
   } finally {
     if (tmpFile) await fsp.unlink(tmpFile.path).catch(() => {});
   }

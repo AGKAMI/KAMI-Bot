@@ -78,6 +78,7 @@ module.exports = {
 
       // ── Protection — only the owner can remove owner-added members ──
       if (!extra.isOwner) {
+        const { buildComparableIds } = require('../../utils/jidHelper');
         const isProtected = [target, ...buildComparableIds(target)]
           .some(v => database.isOwnerProtected(extra.from, v));
         if (isProtected) {
@@ -101,6 +102,7 @@ module.exports = {
       // Also kick from WhatsApp group — honest status codes (a 403
       // "not admin / privacy" return used to count as kicked)
       const { groupAction } = require('../../utils/groupActions');
+      const { buildComparableIds } = require('../../utils/jidHelper');
       let kickedFromGroup = false;
       let kickError = null;
       try {

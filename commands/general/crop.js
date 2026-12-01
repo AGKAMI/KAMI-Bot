@@ -6,7 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { execFile } = require('child_process');
+const { exec } = require('child_process');
 const { downloadMediaMessage } = require('@whiskeysockets/baileys');
 const webp = require('node-webpmux');
 const config = require('../../config');
@@ -126,25 +126,25 @@ module.exports = {
       // Convert to WebP using ffmpeg with crop to square
       // For videos: more aggressive compression, lower quality, shorter duration
       // For images: standard compression
-      let ffmpegArgs;
-
+      let ffmpegCommand;
+      
       if (isAnimated) {
         if (isLargeFile) {
           // Large video: very aggressive compression, max 2 seconds, very low quality
-          ffmpegArgs = ['-i', tempInput, '-t', '2', '-vf', 'crop=min(iw\\,ih):min(iw\\,ih),scale=512:512,fps=8', '-c:v', 'libwebp', '-preset', 'default', '-loop', '0', '-vsync', '0', '-pix_fmt', 'yuva420p', '-quality', '30', '-compression_level', '6', '-b:v', '100k', '-max_muxing_queue_size', '1024', tempOutput];
+          ffmpegCommand = `ffmpeg -i "${tempInput}" -t 2 -vf "crop=min(iw\\,ih):min(iw\\,ih),scale=512:512,fps=8" -c:v libwebp -preset default -loop 0 -vsync 0 -pix_fmt yuva420p -quality 30 -compression_level 6 -b:v 100k -max_muxing_queue_size 1024 "${tempOutput}"`;
         } else {
           // Normal video: aggressive compression, max 3 seconds, lower quality
-          ffmpegArgs = ['-i', tempInput, '-t', '3', '-vf', 'crop=min(iw\\,ih):min(iw\\,ih),scale=512:512,fps=12', '-c:v', 'libwebp', '-preset', 'default', '-loop', '0', '-vsync', '0', '-pix_fmt', 'yuva420p', '-quality', '50', '-compression_level', '6', '-b:v', '150k', '-max_muxing_queue_size', '1024', tempOutput];
+          ffmpegCommand = `ffmpeg -i "${tempInput}" -t 3 -vf "crop=min(iw\\,ih):min(iw\\,ih),scale=512:512,fps=12" -c:v libwebp -preset default -loop 0 -vsync 0 -pix_fmt yuva420p -quality 50 -compression_level 6 -b:v 150k -max_muxing_queue_size 1024 "${tempOutput}"`;
         }
       } else {
         // Image: standard compression
-        ffmpegArgs = ['-i', tempInput, '-vf', 'crop=min(iw\\,ih):min(iw\\,ih),scale=512:512,format=rgba', '-c:v', 'libwebp', '-preset', 'default', '-loop', '0', '-vsync', '0', '-pix_fmt', 'yuva420p', '-quality', '75', '-compression_level', '6', tempOutput];
+        ffmpegCommand = `ffmpeg -i "${tempInput}" -vf "crop=min(iw\\,ih):min(iw\\,ih),scale=512:512,format=rgba" -c:v libwebp -preset default -loop 0 -vsync 0 -pix_fmt yuva420p -quality 75 -compression_level 6 "${tempOutput}"`;
       }
 
       const { withTimeout } = require('../../utils/withTimeout');
       await withTimeout(
         new Promise((resolve, reject) => {
-          execFile('ffmpeg', ffmpegArgs, (error, stdout, stderr) => {
+          exec(ffmpegCommand, (error, stdout, stderr) => {
             if (error) {
               console.error('FFmpeg error:', error);
               console.error('FFmpeg stderr:', stderr);

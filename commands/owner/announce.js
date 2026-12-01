@@ -270,11 +270,11 @@ module.exports = {
 
   const prefix = config.prefix || '.';
     try {
-      // ── Permission: owner only ─────────────────────────────
-      if (!extra.isOwner) {
+      // ── Permission: owner or team admin ────────────────────
+      if (!extra.isOwner && !database.isTeamAdmin(extra.sender)) {
         extra.fail();
         return extra.reply(
-          `❌ ERROR\n\nThis command is for the owner only, chommie`
+          `❌ ERROR\n\nOnly the owner or team admins can use this, hey`
         );
       }
 
