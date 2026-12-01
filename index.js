@@ -165,7 +165,7 @@ function handleVantaNotify(req, res) {
     try {
               let waPayload;
               if (imageUrl) {
-                waPayload = { image: imageUrl, caption: String(message) };
+                waPayload = { image: { url: imageUrl }, caption: String(message) };
               } else {
                 waPayload = { text: String(message) };
               }
@@ -736,6 +736,16 @@ async function startBot() {
   // Connection update handler
   sock.ev.on('connection.update', async (update) => {
     const { connection, lastDisconnect, qr } = update;
+    const pairingNumber = (process.env.PAIRING_NUMBER || '').replace(/\D/g, '');
+
+    if (qr && pairingNumber && !state.creds.registered) {
+      try {
+        const code = await sock.requestPairingCode(pairingNumber);
+        console.log(`\n🔑 PAIRING CODE for ${pairingNumber}: ${code?.match(/.{1,4}/g)?.join('-') || code}\n`);
+      } catch (e) {
+        console.error('❌ Pairing code request failed:', e.message);
+      }
+    }
 
     if (qr) {
       console.log('\n⚠️ Scan this QR code in WhatsApp → Linked Devices:\n');
