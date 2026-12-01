@@ -384,6 +384,12 @@ const createSuppressedLogger = (level = 'silent') => {
 
 // Session reconnect retry counter — module-level so it persists across startBot() reconnects
 let sessionRetryCount = 0;
+// Backoff counters for failure classes that are NOT in DisconnectReason and
+// therefore bypassed the session-retry path: 405 (WhatsApp refused a new
+// pairing) and closes that arrive with no status code at all. Without these
+// both fell through to a flat 3-second reconnect forever.
+let regRefusalCount = 0;
+let unmappedCloseCount = 0;
 
 // Single pending reconnect shared by ALL paths (close handler, watchdog, conflict retry)
 // so we never spawn two sockets for the same account (second socket → 440 conflict).
@@ -796,12 +802,40 @@ async function startBot() {
       // Reset retry counter on successful or non-session-related close
       sessionRetryCount = 0;
 
+      // 405 "Method Not Allowed" is WhatsApp's ATN/registration edge REFUSING
+      // a new device pairing. It is not in DisconnectReason, so it fell through
+      // to the flat 3-second loop below and hammered WhatsApp until the console
+      // filled with identical lines — and each retry made the account/IP look
+      // more abusive, which is the opposite of what you want when you're already
+      // being refused. Back off exponentially and say plainly what happened.
+      if (statusCode === 405 || (errorMessage || '').includes('Method Not Allowed')) {
+        regRefusalCount = (regRefusalCount || 0) + 1;
+        const backoff = Math.min(10000 * Math.pow(2, regRefusalCount - 1), 5 * 60 * 1000);
+        console.log(`\n⛔ WHATSAPP REFUSED PAIRING (405 Method Not Allowed, retry ${regRefusalCount})`);
+        console.log('   The QR code cannot be generated until WhatsApp accepts a new device.');
+        console.log('   The session is gone — this bot needs a fresh pairing, not a retry.');
+        console.log(`   Backing off ${Math.round(backoff / 1000)}s before trying again.\n`);
+        logConnEvent({ event: 'registration-refused-405', attempt: regRefusalCount, backoffMs: backoff });
+        scheduleReconnect(backoff, 'REG-REFUSED');
+        return;
+      }
+
       // Always reconnect unless explicitly logged out (QR needed)
       const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
 
       // Suppress verbose error output for common stream errors (515, etc.)
       if (statusCode === 515 || statusCode === 503 || statusCode === 408) {
         console.log(`⚠️ Connection closed (${statusCode}). Reconnecting...`);
+      } else if (!statusCode) {
+        // Unmapped close (no status code from WhatsApp) also used a flat 3s.
+        // Give it the same capped backoff so a persistent refusal can't spin.
+        unmappedCloseCount = (unmappedCloseCount || 0) + 1;
+        const backoff = Math.min(3000 * unmappedCloseCount, 60000);
+        console.log(`Connection closed due to: ${errorMessage} (no status code)`);
+        console.log(`Reconnecting in ${Math.round(backoff / 1000)}s (attempt ${unmappedCloseCount})`);
+        logConnEvent({ event: 'unmapped-close', attempt: unmappedCloseCount, message: errorMessage, backoffMs: backoff });
+        scheduleReconnect(backoff, 'UNMAPPED');
+        return;
       } else {
         console.log('Connection closed due to:', errorMessage, '\nReconnecting:', shouldReconnect);
       }
@@ -815,6 +849,11 @@ async function startBot() {
     } else if (connection === 'open') {
       try {
       setSockRef(sock);
+      // A working connection clears every backoff — the failure classes below
+      // are only persistent when the problem is persistent.
+      sessionRetryCount = 0;
+      regRefusalCount = 0;
+      unmappedCloseCount = 0;
       console.log('\n');
       console.log('╔════════════════════════════════════╗');
       console.log('║      💀 KAMI BOT CONNECTED 💀      ║');
