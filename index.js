@@ -385,11 +385,31 @@ const createSuppressedLogger = (level = 'silent') => {
 // Session reconnect retry counter — module-level so it persists across startBot() reconnects
 let sessionRetryCount = 0;
 
+// ── Hard cap on consecutive reconnect attempts ─────────────────────────────
+// Every scheduleReconnect() call is ONE attempt, whatever its cause (close,
+// watchdog, startBot throwing). After MAX_RECONNECT_ATTEMPTS failures in a
+// row with no successful `open`, the bot STOPS retrying and emails the owner
+// instead of looping forever — a wedged bot that nobody knows about is worse
+// than one that says it is down. Reset to zero the moment the socket opens.
+const MAX_RECONNECT_ATTEMPTS = parseInt(process.env.MAX_RECONNECT_ATTEMPTS || '5', 10);
+let reconnectAttempts = 0;
+let gaveUpLogged = false;
+
 // Single pending reconnect shared by ALL paths (close handler, watchdog, conflict retry)
 // so we never spawn two sockets for the same account (second socket → 440 conflict).
 let reconnectTimer = null;
+// Remembered so the give-up alert can say WHAT failed, not just that it did.
+let lastCloseInfo = { error: 'unknown', tag: 'unknown' };
+
 function scheduleReconnect(delay, tag) {
   if (reconnectTimer) return;
+
+  if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+    giveUpRetrying(tag);
+    return;
+  }
+  reconnectAttempts++;
+  gaveUpLogged = false;
   reconnectTimer = setTimeout(async () => {
     reconnectTimer = null;
     try {
@@ -399,9 +419,52 @@ function scheduleReconnect(delay, tag) {
       // etc.) — no connection.update will ever fire, so nothing else retries and
       // the process sits as a zombie. Re-arm with capped backoff.
       console.error(`[${tag}] reconnect failed:`, e.message);
+      lastCloseInfo = { error: e.message, tag };
       scheduleReconnect(Math.min(delay * 2, 5 * 60 * 1000), tag);
     }
   }, delay);
+}
+
+// Stop trying and tell a human. Logged loudly AND emailed (if SMTP is
+// configured) — this is the "your bot is down" signal, so it must not be
+// quiet or depend on a 100-line console buffer that rotates within minutes.
+async function giveUpRetrying(tag) {
+  const attemptNo = reconnectAttempts;
+  console.log('\n' + '='.repeat(60));
+  console.log('⛔ KAMI BOT IS DOWN — GAVE UP AFTER ' + attemptNo + ' RECONNECT ATTEMPTS');
+  console.log('   Last error  : ' + lastCloseInfo.error);
+  console.log('   Failure kind: ' + (tag || lastCloseInfo.tag));
+  console.log('   The bot will NOT retry again on its own.');
+  console.log('   Check the server / restart it from the bot-hosting panel.');
+  if (!require('./utils/alertMail').isConfigured()) {
+    console.log('   (No email alert: set SMTP_HOST / SMTP_USER / SMTP_PASS / ALERT_EMAIL_TO)');
+  }
+  console.log('='.repeat(60) + '\n');
+
+  try {
+    logConnEvent({
+      event: 'gave-up',
+      attempts: attemptNo,
+      message: lastCloseInfo.error,
+      tag: tag || lastCloseInfo.tag,
+    });
+  } catch (e) { /* logging must never break the alert */ }
+
+  const { sendAlert, downBody } = require('./utils/alertMail');
+  const result = await sendAlert(
+    'KAMI Bot is DOWN — needs checking on the server',
+    downBody({
+      attempts: attemptNo,
+      lastError: lastCloseInfo.error,
+      lastTag: tag || lastCloseInfo.tag,
+      when: new Date().toISOString(),
+    })
+  );
+  if (result.sent) {
+    console.log('U0001F4E7 Down alert emailed to ' + process.env.ALERT_EMAIL_TO);
+  } else {
+    console.log('U0001F4E7 Down alert NOT emailed — ' + (result.reason || 'unknown reason'));
+  }
 }
 
 // Persistent connection-event log — the panel console buffer is tiny (~100 lines),
@@ -825,7 +888,13 @@ async function startBot() {
     } else if (connection === 'open') {
       try {
       setSockRef(sock);
-      console.log('\n');
+      // A working connection clears every backoff — the failure classes
+      // are only persistent when the problem is persistent.
+      sessionRetryCount = 0;
+      regRefusalCount = 0;
+      unmappedCloseCount = 0;
+      reconnectAttempts = 0;
+      gaveUpLogged = false;      console.log('\n');
       console.log('╔════════════════════════════════════╗');
       console.log('║      💀 KAMI BOT CONNECTED 💀      ║');
       console.log('╚════════════════════════════════════╝');
