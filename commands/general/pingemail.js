@@ -37,11 +37,12 @@ module.exports = {
           `${voice.openErr()} — email isn't set up yet\n\n` +
           `Add these to the server environment or the .env file:\n` +
           `• ALERT_EMAIL_TO\n` +
+          `• RESEND_API_KEY\n\n` +
+          `Or use SMTP instead:\n` +
           `• SMTP_HOST\n` +
           `• SMTP_PORT\n` +
           `• SMTP_USER\n` +
-          `• SMTP_PASS\n\n` +
-          `A Gmail app password works for SMTP_PASS`
+          `• SMTP_PASS`
         );
       }
 
@@ -78,6 +79,7 @@ module.exports = {
         `✅ SUCCESS\n\n` +
         `📧 *EMAIL SENT*\n\n` +
         `*To:* ${to}\n` +
+        `*Via:* ${result.via === 'resend-api' ? 'HTTPS API (Resend)' : `SMTP port ${result.port}`}\n` +
         `*Subject:* KAMI Bot — email test\n` +
         `*Sent:* ${new Date().toISOString()}\n\n` +
         `_Check your inbox — and spam if it's not there_`

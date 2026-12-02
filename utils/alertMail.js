@@ -3,21 +3,34 @@
  *
  * Triggered from index.js when consecutive reconnect attempts hit
  * MAX_RECONNECT_ATTEMPTS. Deliberately fails soft: this bot must never
- * die, or hang, because an email could not be sent. If SMTP is not
- * configured, or the send fails/times out, the caller's log message is
- * the alert — it just does not reach an inbox.
+ * die, or hang, because an email could not be sent. If nothing is
+ * configured, or every send fails, the caller's log message is the
+ * alert — it just does not reach an inbox.
  *
- * Configuration (env / .env — none of it is required):
- *   ALERT_EMAIL_TO      where the alert goes        (e.g. you@gmail.com)
- *   ALERT_EMAIL_FROM    from: address               (defaults to TO)
- *   SMTP_HOST           e.g. smtp.gmail.com
- *   SMTP_PORT           465 (SSL) or 587 (STARTTLS)
- *   SMTP_USER           the mailbox login
- *   SMTP_PASS           the mailbox password / app password
+ * Two transports, in priority order:
  *
- * A Gmail App Password is the easiest setup: Google Account → Security →
- * 2-Step Verification → App passwords → "Mail". Do NOT use the normal
- * account password — Google rejects it.
+ *   1. HTTP API (Resend) — used whenever RESEND_API_KEY is set. This is
+ *      the preferred path on locked-down hosts: it is plain HTTPS on
+ *      443, so it works where SMTP does not.
+ *   2. SMTP — nodemailer, used when no API key is set.
+ *
+ * bot-hosting.net (this bot's host) blocks outbound SMTP entirely:
+ * 465 is refused at the TCP layer, and 587 and 25 both time out, while
+ * every HTTPS connection (WhatsApp, npm) works fine. Verified from the
+ * live box: "port 25: ESOCKET" after all three were attempted. So on
+ * this host the API path is the only one that can actually deliver.
+ *
+ * Configuration (env / .env — nothing here is required):
+ *   HTTPS API (recommended)
+ *     RESEND_API_KEY       re_...  — free at resend.com
+ *     ALERT_EMAIL_TO       where the alert goes
+ *     ALERT_EMAIL_FROM     from: address (defaults to TO)
+ *
+ *   SMTP fallback
+ *     SMTP_HOST            e.g. smtp.gmail.com
+ *     SMTP_PORT           465 (SSL), 587 (STARTTLS) or 25
+ *     SMTP_USER            the mailbox login
+ *     SMTP_PASS            the mailbox password / app password
  */
 
 const SEND_TIMEOUT_MS = 20000;
@@ -30,7 +43,30 @@ const SEND_TIMEOUT_MS = 20000;
 const FALLBACK_PORTS = [587, 25];
 
 function isConfigured() {
-  return !!(process.env.ALERT_EMAIL_TO && process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
+  return !!(process.env.ALERT_EMAIL_TO && (process.env.RESEND_API_KEY || (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS)));
+}
+
+// ── Transport 1: HTTPS API (Resend) ────────────────────────────────────────
+// Preferred because it rides the same 443 that WhatsApp and npm already
+// use, so a host that blocks SMTP cannot block it.
+function sendViaApi(subject, body) {
+  const axios = require('axios');
+  return axios.post(
+    'https://api.resend.com/emails',
+    {
+      from: process.env.ALERT_EMAIL_FROM || process.env.ALERT_EMAIL_TO,
+      to: [process.env.ALERT_EMAIL_TO],
+      subject,
+      text: body,
+    },
+    {
+      timeout: SEND_TIMEOUT_MS,
+      headers: {
+        Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+    }
+  ).then(() => ({ sent: true, via: 'resend-api' }));
 }
 
 // Candidate ports: the configured one first, then the fallbacks (deduped).
@@ -60,12 +96,29 @@ function makeTransport(port) {
 }
 
 /**
- * Send a plain-text alert. Never throws, never hangs longer than
- * SEND_TIMEOUT_MS per port attempted.
- * @returns {Promise<{sent: boolean, reason?: string, port?: number}>}
+ * Send a plain-text alert. Never throws, never hangs longer than the
+ * transport timeouts.
+ * @returns {Promise<{sent: boolean, reason?: string, via?: string}>}
  */
 async function sendAlert(subject, body) {
-  if (!isConfigured()) return { sent: false, reason: 'SMTP/ALERT_EMAIL_TO not configured' };
+  if (!isConfigured()) {
+    return { sent: false, reason: 'no email transport configured (need ALERT_EMAIL_TO plus RESEND_API_KEY or SMTP_*)' };
+  }
+
+  // HTTPS API first when a key is present. Skipping the SMTP probe here is
+  // deliberate: on a host that blocks SMTP every down-alert would otherwise
+  // burn ~30s trying three dead ports before falling back to the API.
+  if (process.env.RESEND_API_KEY) {
+    try {
+      return await sendViaApi(subject, body);
+    } catch (e) {
+      const apiReason = e && e.response
+        ? `api ${e.response.status}: ${JSON.stringify(e.response.data).slice(0, 200)}`
+        : `api: ${e && (e.code || e.message)}`;
+      console.error('[ALERTMAIL] HTTPS send failed, falling back to SMTP:', apiReason);
+      // fall through to SMTP — never fail silently when another path exists
+    }
+  }
 
   const mail = {
     from: process.env.ALERT_EMAIL_FROM || process.env.ALERT_EMAIL_TO,
@@ -90,7 +143,7 @@ async function sendAlert(subject, body) {
     try {
       await transport.sendMail(mail);
       _workingPort = port;
-      return { sent: true, port };
+      return { sent: true, via: 'smtp', port };
     } catch (e) {
       lastReason = `port ${port}: ${e && (e.code || e.message)}`;
     } finally {
