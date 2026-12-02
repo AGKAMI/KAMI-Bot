@@ -22,57 +22,82 @@
 
 const SEND_TIMEOUT_MS = 20000;
 
-let _transport = null;
-let _tried = false;
+// Ports to try, in order. Game/VPS hosts routinely block outbound SMTP —
+// bot-hosting.net refused port 465 with ECONNREFUSED while every other
+// outbound connection worked — so the configured port is only the FIRST
+// candidate, not the only one. Trying 587 then 25 means a single
+// `!pingemail` discovers which port (if any) the host allows.
+const FALLBACK_PORTS = [587, 25];
 
 function isConfigured() {
   return !!(process.env.ALERT_EMAIL_TO && process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
 }
 
-function getTransport() {
-  if (_tried) return _transport;
-  _tried = true;
-  try {
-    const nodemailer = require('nodemailer');
-    const port = Number(process.env.SMTP_PORT || 465);
-    _transport = nodemailer.createTransport({
-      host: process.env.SMTP_HOST,
-      port,
-      // 465 is implicit TLS; 587 (and anything else) upgrades via STARTTLS.
-      secure: port === 465,
-      auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
-      connectionTimeout: 10000,
-      greetingTimeout: 10000,
-      socketTimeout: SEND_TIMEOUT_MS,
-    });
-  } catch (e) {
-    // nodemailer not installed, or an unreachable SMTP host — stay silent.
-    _transport = null;
-  }
-  return _transport;
+// Candidate ports: the configured one first, then the fallbacks (deduped).
+function candidatePorts() {
+  const primary = Number(process.env.SMTP_PORT || 465);
+  const out = [primary];
+  for (const p of FALLBACK_PORTS) if (!out.includes(p)) out.push(p);
+  return out;
+}
+
+// The first port that actually completes a send wins, and is remembered so
+// later alerts skip straight to it instead of re-probing every time.
+let _workingPort = null;
+
+function makeTransport(port) {
+  const nodemailer = require('nodemailer');
+  return nodemailer.createTransport({
+    host: process.env.SMTP_HOST,
+    port,
+    // 465 is implicit TLS; 587 and 25 upgrade via STARTTLS.
+    secure: port === 465,
+    auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: SEND_TIMEOUT_MS,
+  });
 }
 
 /**
  * Send a plain-text alert. Never throws, never hangs longer than
- * SEND_TIMEOUT_MS.
- * @returns {Promise<{sent: boolean, reason?: string}>}
+ * SEND_TIMEOUT_MS per port attempted.
+ * @returns {Promise<{sent: boolean, reason?: string, port?: number}>}
  */
 async function sendAlert(subject, body) {
   if (!isConfigured()) return { sent: false, reason: 'SMTP/ALERT_EMAIL_TO not configured' };
-  const transport = getTransport();
-  if (!transport) return { sent: false, reason: 'transport unavailable (nodemailer missing?)' };
 
-  try {
-    await transport.sendMail({
-      from: process.env.ALERT_EMAIL_FROM || process.env.ALERT_EMAIL_TO,
-      to: process.env.ALERT_EMAIL_TO,
-      subject,
-      text: body,
-    });
-    return { sent: true };
-  } catch (e) {
-    return { sent: false, reason: e && e.message };
+  const mail = {
+    from: process.env.ALERT_EMAIL_FROM || process.env.ALERT_EMAIL_TO,
+    to: process.env.ALERT_EMAIL_TO,
+    subject,
+    text: body,
+  };
+
+  // Once a port has worked, go straight to it — re-probing on every alert
+  // would mean a blocked first port delays every down notification.
+  const ports = _workingPort ? [_workingPort] : candidatePorts();
+  let lastReason = 'no port attempted';
+
+  for (const port of ports) {
+    let transport;
+    try {
+      transport = makeTransport(port);
+    } catch (e) {
+      lastReason = `port ${port}: ${e && e.message}`;
+      continue;
+    }
+    try {
+      await transport.sendMail(mail);
+      _workingPort = port;
+      return { sent: true, port };
+    } catch (e) {
+      lastReason = `port ${port}: ${e && (e.code || e.message)}`;
+    } finally {
+      try { transport.close(); } catch (e) { /* already closed */ }
+    }
   }
+  return { sent: false, reason: lastReason };
 }
 
 /** The bot-down message. Plain text, no HTML, so it renders anywhere. */
