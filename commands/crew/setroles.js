@@ -25,7 +25,7 @@ module.exports = {
       if (args.length < 2) {
         extra.fail();
         return extra.reply(
-          `❌ ERROR\n\nGive me at least 2 roles\n\n` +
+          `❌ *ERROR*\n\nGive me at least 2 roles\n\n` +
           `Try: ${prefix}crew setroles soldier officer general\n\n` +
           `_Last role = highest rank (for promote/demote)_`
         );
@@ -36,7 +36,7 @@ module.exports = {
 
       if (unique.length !== roles.length) {
         extra.fail();
-        return extra.reply(`❌ ERROR\n\nNo duplicate roles, hey`);
+        return extra.reply(`❌ *ERROR*\n\nNo duplicate roles, hey`);
       }
 
       database.setCustomRoles(extra.from, unique);
@@ -48,7 +48,7 @@ module.exports = {
 
       await sock.sendMessage(extra.from, {
         text:
-          `✅ SUCCESS\n\n` +
+          `✅ *SUCCESS*\n\n` +
           `🏷️ CUSTOM ROLES SET\n\n` +
           `Hierarchy (lowest → highest):\n` +
           roleList + `\n\n` +
@@ -58,7 +58,7 @@ module.exports = {
     } catch (error) {
       console.error('Crew setroles error:', error);
       extra.fail();
-      await extra.reply(`❌ ERROR\n\n${voice.openErr()} — couldn't set the roles`);
+      await extra.reply(`❌ *ERROR*\n\n${voice.openErr()} — couldn't set the roles`);
     }
   },
 };

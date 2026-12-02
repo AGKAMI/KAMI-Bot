@@ -38,7 +38,7 @@ module.exports = {
         
       } catch (error) {
         extra.fail();
-        await extra.reply(`❌ ERROR\n\nSomething went wrong — try again`);
+        await extra.reply(`❌ *ERROR*\n\nSomething went wrong — try again`);
       }
     }
   };

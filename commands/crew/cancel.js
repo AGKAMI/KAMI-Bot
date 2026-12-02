@@ -26,7 +26,7 @@ module.exports = {
       const uid = (args[0] || '').toUpperCase();
       if (!uid) {
         return extra.reply(
-          `❌ ERROR\n\nGive me the App ID\n\nUsage: \`${prefix}crew cancel SS-XXXXX [reason]\``
+          `❌ *ERROR*\n\nGive me the App ID\n\nUsage: \`${prefix}crew cancel SS-XXXXX [reason]\``
         );
       }
 
@@ -36,12 +36,12 @@ module.exports = {
         if (processed) {
           const byWho = processed.admin === 'system' ? 'system (expired)' : (processed.adminName || nameCache.who(processed.admin));
           return extra.reply(
-            `❌ ERROR\n\nApplication *${uid}* was already *${processed.action}*` +
+            `❌ *ERROR*\n\nApplication *${uid}* was already *${processed.action}*` +
             (processed.admin ? ` by ${byWho}` : '')
           );
         }
         return extra.reply(
-          `❌ ERROR\n\nNothing with that ID: *${uid}*`
+          `❌ *ERROR*\n\nNothing with that ID: *${uid}*`
         );
       }
 
@@ -106,7 +106,7 @@ module.exports = {
 
     } catch (error) {
       console.error('Crew cancel error:', error);
-      await extra.reply(`❌ ERROR\n\n${voice.openErr()} — couldn't cancel it, shame`);
+      await extra.reply(`❌ *ERROR*\n\n${voice.openErr()} — couldn't cancel it, shame`);
     }
   },
 };

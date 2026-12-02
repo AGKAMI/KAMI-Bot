@@ -30,7 +30,7 @@ module.exports = {
       const uid = (args[0] || '').toUpperCase();
       if (!uid) {
         return extra.reply(
-          `❌ ERROR\n\nGive me the applicant's App ID\n\nUsage: \`${prefix}crew deny SS-XXXXX <reason>\``
+          `❌ *ERROR*\n\nGive me the applicant's App ID\n\nUsage: \`${prefix}crew deny SS-XXXXX <reason>\``
         );
       }
 
@@ -44,18 +44,18 @@ module.exports = {
           const byWho = processed.adminName || nameCache.who(processed.admin);
           if (processed.action === 'accepted') {
             return extra.reply(
-              `❌ ERROR\n\nEish — *${uid}* was already accepted by ${byWho} on ${time}` +
+              `❌ *ERROR*\n\nEish — *${uid}* was already accepted by ${byWho} on ${time}` +
               (processed.role ? `\n🏷️ Role given: ${processed.role}` : '')
             );
           } else {
             return extra.reply(
-              `❌ ERROR\n\nEish — *${uid}* was already denied by ${byWho} on ${time}` +
+              `❌ *ERROR*\n\nEish — *${uid}* was already denied by ${byWho} on ${time}` +
               (processed.reason ? `\n📝 Reason: ${processed.reason}` : '')
             );
           }
         }
         return extra.reply(
-          `❌ ERROR\n\nNothing with that ID: *${uid}*\nCheck the App ID and try again`
+          `❌ *ERROR*\n\nNothing with that ID: *${uid}*\nCheck the App ID and try again`
         );
       }
 
@@ -82,7 +82,7 @@ module.exports = {
       }
       if (!extra.isOwner && !isTeamAdmin && !isGroupAdmin) {
         return extra.reply(
-          '❌ ERROR\n\nOnly ' + teamKey + ' admins can deny applications'
+          '❌ *ERROR*\n\nOnly ' + teamKey + ' admins can deny applications'
         );
       }
 
@@ -140,7 +140,7 @@ module.exports = {
 
       await sock.sendMessage(extra.from, {
         text:
-          '✅ SUCCESS\n\n' +
+          '✅ *SUCCESS*\n\n' +
           (ownerVIP
             ? '👑 THE BOSS HAS SPOKEN 👑\n\n'
             : '❌ APPLICATION DENIED\n\n') +
@@ -155,7 +155,7 @@ module.exports = {
 
     } catch (error) {
       console.error('Crew deny error:', error);
-      await extra.reply('❌ ERROR\n\n' + voice.openErr() + ' — couldn\'t deny applicant');
+      await extra.reply('❌ *ERROR*\n\n' + voice.openErr() + ' — couldn\'t deny applicant');
     }
   },
 };

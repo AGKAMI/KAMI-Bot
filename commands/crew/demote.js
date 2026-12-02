@@ -25,7 +25,7 @@ module.exports = {
 
       if (!resolved.jid) {
         return extra.reply(
-          `❌ ERROR\n\nTag someone or drop a number\n\nUsage: \`${prefix}crew demote @user|number\``
+          `❌ *ERROR*\n\nTag someone or drop a number\n\nUsage: \`${prefix}crew demote @user|number\``
         );
       }
 
@@ -40,7 +40,7 @@ module.exports = {
           try { database.removeCrewMember(extra.from, target); } catch (e) {}
           try { database.flushCrew(); } catch (e) {}
         }
-        return extra.reply(`❌ ERROR\n\n${mention(target)} is not in this crew`);
+        return extra.reply(`❌ *ERROR*\n\n${mention(target)} is not in this crew`);
       }
 
       // Verify they're actually in the WhatsApp group right now — a stale crew
@@ -50,7 +50,7 @@ module.exports = {
         console.log(`[CREW DEMOTE] clearing stale crew entry for ${target} in ${extra.from} (not in group)`);
         try { database.removeCrewMember(extra.from, target); } catch (e) {}
         try { database.flushCrew(); } catch (e) {}
-        return extra.reply(`❌ ERROR\n\n${mention(target)} is not in this crew`);
+        return extra.reply(`❌ *ERROR*\n\n${mention(target)} is not in this crew`);
       }
 
       const validRoles = database.getCustomRoles(extra.from);
@@ -58,7 +58,12 @@ module.exports = {
       const idx = validRoles.indexOf(oldRole);
 
       if (idx <= 0) {
-        return extra.reply(`❌ ERROR\n\n${mention(target)} is already the lowest rank`);
+        return extra.reply(
+          `❌ *ERROR*\n\n` +
+          `${mention(target)} is already the lowest rank\n\n` +
+          `> 💡 *Try:* \`${prefix}demote <@user> <role>\`\n` +
+          `> *Example:* \`${prefix}demote @27833882383 officer\``
+        );
       }
 
       const newRole = validRoles[idx - 1];
@@ -67,7 +72,7 @@ module.exports = {
 
       await sock.sendMessage(extra.from, {
         text:
-          '✅ SUCCESS\n\n' +
+          '✅ *SUCCESS*\n\n' +
           (ownerVIP
             ? '👑 THE BOSS HAS SPOKEN 👑\n\n'
             : '⬇️ DEMOTED\n\n') +
@@ -80,7 +85,12 @@ module.exports = {
 
     } catch (error) {
       console.error('Crew demote error:', error);
-      await extra.reply('❌ ERROR\n\n' + voice.openErr() + ' — couldn\'t demote');
+      await extra.reply(
+        `❌ *ERROR*\n\n` +
+        `${voice.openErr()} — couldn't demote\n\n` +
+        `> 💡 *Try:* \`${prefix}demote <@user> <role>\`\n` +
+        `> *Example:* \`${prefix}demote @27833882383 officer\``
+      );
     }
   },
 };

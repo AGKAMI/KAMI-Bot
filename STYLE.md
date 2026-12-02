@@ -10,45 +10,36 @@
 ### Pattern A — Status Header + Body (most commands)
 
 ```
-{emoji} {ALL-CAPS STATUS}
+{emoji} *{ALL-CAPS STATUS}*
 
-{body with bold labels}
+{body with *bold* labels and `inline code` for commands/values}
 
-_{tsotsitaal closer — only if it earns its place}_
+> _{tsotsitaal closer — only if it earns its place}_
 ```
 
-**Examples:**
+**Example:**
 ```
-✅ SUCCESS
+✅ *SUCCESS*
 
-👤 MEMBER ADDED
+👤 *MEMBER ADDED*
 
 🎖️ @27833882383
+🏷️ *Role:* officer
+📅 *Joined:* 20/09/2026
 
-🏷️ Role: *officer*
-📅 Joined: 20/09/2026
-
-_Added to the crew, lekke_
-```
-
-```
-❌ ERROR
-
-You're already part of Metro Police yazi
-
-No need to apply again
+> _Added to the crew, lekke_
 ```
 
 ### Pattern B — Crew Success (structured with action emoji)
 
 ```
-✅ SUCCESS
+✅ *SUCCESS*
 
-{action emoji} {ACTION NAME}
+{action emoji} *{ACTION NAME}*
 
-{details with emoji labels}
+{details with emoji + *bold* labels}
 
-_{italicized tsotsitaal closer — only if it earns its place}_
+> _{italicized tsotsitaal closer — only if it earns its place}_
 ```
 
 **Action emojis:**
@@ -62,28 +53,41 @@ _{italicized tsotsitaal closer — only if it earns its place}_
 - Member accepted: `🎉`
 - Application denied: `❌`
 
-### Pattern C — Crew Error (block format)
+### Pattern C — Helpful Error (ALL commands, no exceptions)
+
+Every error MUST tell the user **what went wrong** AND **how to do it right** (never leave them guessing).
 
 ```
-❌ ERROR
+❌ *ERROR*
 
-{error description}
+{clear explanation of what went wrong}
 
-{usage/help if applicable}
+> 💡 *Try:* `{prefix}{command} {correct-syntax}`
+> *Example:* `{prefix}{command} {realistic-example}`
+```
+
+**Example:**
+```
+❌ *ERROR*
+
+That phone number looks off: `abc`
+
+> 💡 *Try:* `!add <phone number>`
+> *Example:* `!add +27 83 586 9588`
 ```
 
 ### Pattern D — Config/Status Display
 
 ```
-{emoji} {FEATURE NAME}
+{emoji} *{FEATURE NAME}*
 
-*Status*: ✅ Enabled / ❌ Disabled
-*Action*: {value}
+*Status:* ✅ Enabled / ❌ Disabled
+*Action:* `{value}`
 
-📱 *Usage*:
-• {commands}
+📱 *Usage:*
+• `{commands}`
 
-💡 _{tsotsitaal tip}_
+> 💡 _{tsotsitaal tip}_
 ```
 
 ### Pattern E — DM Document/Form (crewForms only)

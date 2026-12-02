@@ -44,7 +44,7 @@ module.exports = {
         const rawArg = args.join(' ');
         if (rawArg && /\d/.test(rawArg)) {
           target = parseNumber(rawArg);
-          if (!target) { extra.fail(); return extra.reply(`❌ ERROR\n\n_Invalid number_`); }
+          if (!target) { extra.fail(); return extra.reply(`❌ *ERROR*\n\n_Invalid number_`); }
         } else {
           const ctx = msg.message?.extendedTextMessage?.contextInfo;
           const mentioned = ctx?.mentionedJid || [];
@@ -54,7 +54,7 @@ module.exports = {
             target = ctx.participant;
           } else {
             extra.fail();
-            return extra.reply(`❌ ERROR\n\n_Tag, reply, or drop a number_\n\n_Examples:_\n${prefix}unban 27833882383\n${prefix}unban me`);
+            return extra.reply(`❌ *ERROR*\n\n_Tag, reply, or drop a number_\n\n_Examples:_\n${prefix}unban 27833882383\n${prefix}unban me`);
           }
         }
       }
@@ -73,7 +73,7 @@ module.exports = {
 
     } catch (error) {
       extra.fail();
-      await extra.reply(`❌ ERROR\n\n_try again_`);
+      await extra.reply(`❌ *ERROR*\n\n_try again_`);
     }
   }
 };

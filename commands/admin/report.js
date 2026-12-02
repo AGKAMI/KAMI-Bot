@@ -43,7 +43,7 @@ module.exports = {
 
                 if (pending.length === 0) {
                     return extra.reply(
-                        `✅ SUCCESS\n\n` +
+                        `✅ *SUCCESS*\n\n` +
                         `📋 Pending Reports: None\n\n` +
                         `_All clear, ${voice.tag('neutral')}_`
                     );
@@ -81,7 +81,7 @@ module.exports = {
 
                 if (!isGroupAdmin) {
                     extra.fail();
-                    return extra.reply(`❌ ERROR\n\nOnly admins can dismiss reports, shame, shame`);
+                    return extra.reply(`❌ *ERROR*\n\nOnly admins can dismiss reports, shame, shame`);
                 }
 
                 const number = parseInt(args[1]);
@@ -90,19 +90,19 @@ module.exports = {
                 if (!report) {
                     extra.fail();
                     return extra.reply(
-                        `❌ ERROR\n\nReport #${number} not found\nUse ${prefix}report queue to see what's pending`
+                        `❌ *ERROR*\n\nReport #${number} not found\nUse ${prefix}report queue to see what's pending`
                     );
                 }
 
                 if (report.status === 'dismissed') {
                     extra.fail();
-                    return extra.reply(`❌ ERROR\n\nReport #${number} is already dismissed, ne, ne`);
+                    return extra.reply(`❌ *ERROR*\n\nReport #${number} is already dismissed, ne, ne`);
                 }
 
                 report.status = 'dismissed';
 
                 return extra.reply(
-                    `✅ SUCCESS\n\n🗑️ Report #${number} is dismissed\n📝 Reason: ${report.reason}`
+                    `✅ *SUCCESS*\n\n🗑️ Report #${number} is dismissed\n📝 Reason: ${report.reason}`
                 );
             }
 
@@ -112,7 +112,7 @@ module.exports = {
             if (!quotedMsg) {
                 extra.fail();
                 return extra.reply(
-                    `❌ ERROR\n\nReply to a message if you want it reported\n\n` +
+                    `❌ *ERROR*\n\nReply to a message if you want it reported\n\n` +
                     `📝 Usage:\n` +
                     `• Reply → ${prefix}report <reason>\n` +
                     `• Reply → ${prefix}report anon <reason>\n` +
@@ -155,13 +155,13 @@ module.exports = {
                     );
                     extra.fail();
                     return sock.sendMessage(from, {
-                        text: `❌ ERROR\n\nNo reporting admins, hey\n\nIf an admin is out of line, DM the owner`,
+                        text: `❌ *ERROR*\n\nNo reporting admins, hey\n\nIf an admin is out of line, DM the owner`,
                         mentions: [ownerJid]
                     }, { quoted: msg });
                 } else {
                     extra.fail();
                     return extra.reply(
-                        `❌ ERROR\n\nNo reporting admins, hey\n\nIf an admin is out of line, DM the owner at *${config.contactNumber}*`
+                        `❌ *ERROR*\n\nNo reporting admins, hey\n\nIf an admin is out of line, DM the owner at *${config.contactNumber}*`
                     );
                 }
             }
@@ -180,7 +180,7 @@ module.exports = {
 
             if (admins.length === 0) {
                 extra.fail();
-                return extra.reply(`❌ ERROR\n\nNo admins in this group, shame`);
+                return extra.reply(`❌ *ERROR*\n\nNo admins in this group, shame`);
             }
 
             const reportNum = reportCounters.get(from) + 1;
@@ -249,14 +249,14 @@ module.exports = {
 
             // Confirm to reporter
             const reporterMsg = isAnonymous
-                ? `✅ SUCCESS\n\n🚨 Anonymous report #${reportNum} sent to ${dmed} admin(s), lekke, lekke`
-                : `✅ SUCCESS\n\n🚨 Report #${reportNum} sent to ${dmed} admin(s), lekke, lekke`;
+                ? `✅ *SUCCESS*\n\n🚨 Anonymous report #${reportNum} sent to ${dmed} admin(s), lekke, lekke`
+                : `✅ *SUCCESS*\n\n🚨 Report #${reportNum} sent to ${dmed} admin(s), lekke, lekke`;
 
             await extra.reply(reporterMsg);
 
         } catch (error) {
             extra.fail();
-            await extra.reply(`❌ ERROR\n\n${voice.openErr()} — try again`);
+            await extra.reply(`❌ *ERROR*\n\n${voice.openErr()} — try again`);
         }
     }
 };

@@ -30,7 +30,7 @@ module.exports = {
 
       if (!resolved.jid) {
         return extra.reply(
-          `❌ ERROR\n\nTag someone or drop a number\n\nUsage: \`${prefix}crew promote @user|number <role>\``
+          `❌ *ERROR*\n\nTag someone or drop a number\n\nUsage: \`${prefix}crew promote @user|number <role>\``
         );
       }
 
@@ -45,7 +45,7 @@ module.exports = {
           try { database.removeCrewMember(extra.from, target); } catch (e) {}
           try { database.flushCrew(); } catch (e) {}
         }
-        return extra.reply(`❌ ERROR\n\n${mention(target)} isn't in this crew, hey`);
+        return extra.reply(`❌ *ERROR*\n\n${mention(target)} isn't in this crew, hey`);
       }
 
       // Verify they're actually in the WhatsApp group right now — a stale crew
@@ -55,7 +55,7 @@ module.exports = {
         console.log(`[CREW PROMOTE] clearing stale crew entry for ${target} in ${extra.from} (not in group)`);
         try { database.removeCrewMember(extra.from, target); } catch (e) {}
         try { database.flushCrew(); } catch (e) {}
-        return extra.reply(`❌ ERROR\n\n${mention(target)} isn't in this crew, hey`);
+        return extra.reply(`❌ *ERROR*\n\n${mention(target)} isn't in this crew, hey`);
       }
 
       // Get custom roles for this group
@@ -72,7 +72,7 @@ module.exports = {
       }
       if (!newRole) {
         return extra.reply(
-          `❌ ERROR\n\nGive a valid role\n\n` +
+          `❌ *ERROR*\n\nGive a valid role\n\n` +
           `Valid roles:\n${validRoles.map(r => `• ${r}`).join('\n')}`
         );
       }
@@ -81,7 +81,7 @@ module.exports = {
 
       // Prevent promoting to same role
       if (newRole === oldRole) {
-        return extra.reply(`❌ ERROR\n\n${mention(target)} is already *${newRole}*`);
+        return extra.reply(`❌ *ERROR*\n\n${mention(target)} is already *${newRole}*`);
       }
 
       // Prevent promoting to a lower role (that's a demote)
@@ -89,14 +89,14 @@ module.exports = {
       const newIdx = validRoles.indexOf(newRole);
       if (newIdx < oldIdx) {
         return extra.reply(
-          `❌ ERROR\n\n${mention(target)} is already *${oldRole}* — ` +
+          `❌ *ERROR*\n\n${mention(target)} is already *${oldRole}* — ` +
           `that's higher than *${newRole}*\n\nUse \`${prefix}crew demote\` to move them down`
         );
       }
 
       // Prevent promoting past the top rank
       if (newIdx === validRoles.length - 1 && oldIdx === validRoles.length - 1) {
-        return extra.reply(`❌ ERROR\n\n${mention(target)} is already at the *highest rank*, ne`);
+        return extra.reply(`❌ *ERROR*\n\n${mention(target)} is already at the *highest rank*, ne`);
       }
 
       database.updateCrewMember(extra.from, target, { ...member, role: newRole });
@@ -104,7 +104,7 @@ module.exports = {
 
       await sock.sendMessage(extra.from, {
         text:
-          `✅ SUCCESS\n\n` +
+          `✅ *SUCCESS*\n\n` +
           (ownerVIP
             ? `👑 THE BOSS HAS SPOKEN 👑\n\n`
             : `⬆️ PROMOTED\n\n`) +
@@ -116,7 +116,7 @@ module.exports = {
 
     } catch (error) {
       console.error('Crew promote error:', error);
-      await extra.reply(`❌ ERROR\n\n${voice.openErr()} — couldn't promote`);
+      await extra.reply(`❌ *ERROR*\n\n${voice.openErr()} — couldn't promote`);
     }
   },
 };

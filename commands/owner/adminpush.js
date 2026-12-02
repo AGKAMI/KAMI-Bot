@@ -176,7 +176,7 @@ module.exports = {
       const quoted = ctx?.quotedMessage;
       if (!quoted) {
         extra.fail();
-        return extra.reply(`❌ ERROR\n\n${usage}`);
+        return extra.reply(`❌ *ERROR*\n\n${usage}`);
       }
 
       // ── Parse filter + delivery ───────────────────────────
@@ -185,12 +185,12 @@ module.exports = {
 
       if (!filter) {
         extra.fail();
-        return extra.reply(`❌ ERROR\n\nWhich teams? ${usage}`);
+        return extra.reply(`❌ *ERROR*\n\nWhich teams? ${usage}`);
       }
       if (!DELIVERIES.includes(delivery)) {
         extra.fail();
         return extra.reply(
-          `❌ ERROR\n\nUnknown delivery: ${delivery}\n\nUse: \`${prefix}adminpush ${filter} dm\`, \`group\`, or \`both\``
+          `❌ *ERROR*\n\nUnknown delivery: ${delivery}\n\nUse: \`${prefix}adminpush ${filter} dm\`, \`group\`, or \`both\``
         );
       }
 
@@ -208,7 +208,7 @@ module.exports = {
             ? `\n\n${team.ambiguous.map(t => `• ${t.abbrev} — ${t.name}`).join('\n')}\n\nBe specific, ${voice.tag('err')}`
             : '';
           return extra.reply(
-            `❌ ERROR\n\nUnknown team: ${filter}${detail || `\n\nTeams:\n${list}`}`
+            `❌ *ERROR*\n\nUnknown team: ${filter}${detail || `\n\nTeams:\n${list}`}`
           );
         }
         groups = [team];
@@ -231,7 +231,7 @@ module.exports = {
       const { adminList, mentionsByGroup } = collectAdmins(groupData);
       if (!adminList.length) {
         extra.fail();
-        return extra.reply(`❌ ERROR\n\nNo admins found in those groups, ${voice.tag('err')}`);
+        return extra.reply(`❌ *ERROR*\n\nNo admins found in those groups, ${voice.tag('err')}`);
       }
 
       // ── Detect content type ───────────────────────────────
@@ -239,7 +239,7 @@ module.exports = {
       if (!type) {
         extra.fail();
         return extra.reply(
-          `❌ ERROR\n\nThat message type won't work, ${voice.tag('err')}\n` +
+          `❌ *ERROR*\n\nThat message type won't work, ${voice.tag('err')}\n` +
           `I can push: text, photo, video, document, audio, sticker`
         );
       }
@@ -264,7 +264,7 @@ module.exports = {
         if (limitMb && mediaMb > limitMb) {
           extra.fail();
           return extra.reply(
-            `❌ ERROR\n\nThat ${type} is ${mediaMb.toFixed(0)} MB — over my ${limitMb} MB push limit, ${voice.tag('err')}\n` +
+            `❌ *ERROR*\n\nThat ${type} is ${mediaMb.toFixed(0)} MB — over my ${limitMb} MB push limit, ${voice.tag('err')}\n` +
             `Send it as a link instead`
           );
         }
@@ -287,7 +287,7 @@ module.exports = {
         if (!mediaBuffer && type !== 'sticker') {
           extra.fail();
           return extra.reply(
-            `❌ ERROR\n\nCouldn't grab the media, ${voice.tag('err')}\nTry a different message`
+            `❌ *ERROR*\n\nCouldn't grab the media, ${voice.tag('err')}\nTry a different message`
           );
         }
       }
@@ -338,7 +338,7 @@ module.exports = {
           console.error(`[ADMINPUSH] canary DM failed (${extra.sender}):`, err.message);
           extra.fail();
           return extra.reply(
-            `❌ ERROR\n\nDM path is dead — canary to you failed — try again\n` +
+            `❌ *ERROR*\n\nDM path is dead — canary to you failed — try again\n` +
             `Aborted before DMing ${adminList.length} admin(s), ${voice.tag('err')}`
           );
         }
@@ -399,7 +399,7 @@ module.exports = {
     } catch (error) {
       console.error('AdminPush error:', error);
       extra.fail();
-      await extra.reply(`❌ ERROR\n\n${voice.openErr()} — try again`);
+      await extra.reply(`❌ *ERROR*\n\n${voice.openErr()} — try again`);
     }
   },
 };

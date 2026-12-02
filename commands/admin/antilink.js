@@ -41,49 +41,49 @@ module.exports = {
       
       if (opt === 'on') {
         if (database.getGroupSettings(extra.from).antilink) {
-          return extra.reply(`✅ SUCCESS\n\nAntilink was already on`);
+          return extra.reply(`✅ *SUCCESS*\n\nAntilink was already on`);
         }
         database.updateGroupSettings(extra.from, { antilink: true });
-        return extra.reply(`✅ SUCCESS\n\nAntilink turned ON`);
+        return extra.reply(`✅ *SUCCESS*\n\nAntilink turned ON`);
       }
       
       if (opt === 'off') {
         database.updateGroupSettings(extra.from, { antilink: false });
-        return extra.reply('✅ SUCCESS\n\nAntilink turned OFF');
+        return extra.reply('✅ *SUCCESS*\n\nAntilink turned OFF');
       }
       
       if (opt === 'set') {
         if (args.length < 2) {
           extra.fail();
-          return extra.reply(`❌ ERROR\n\nGive an action: ${config.prefix || '.'}antilink set delete | kick | warn`);
+          return extra.reply(`❌ *ERROR*\n\nGive an action: ${config.prefix || '.'}antilink set delete | kick | warn`);
         }
         
         const setAction = args[1].toLowerCase();
         if (!['delete', 'kick', 'warn'].includes(setAction)) {
           extra.fail();
-          return extra.reply(`❌ ERROR\n\nNo good: action — choose delete, kick, or warn`);
+          return extra.reply(`❌ *ERROR*\n\nNo good: action — choose delete, kick, or warn`);
         }
         
         database.updateGroupSettings(extra.from, { 
           antilinkAction: setAction,
           antilink: true // Auto-enable when setting action
         });
-        return extra.reply(`✅ SUCCESS\n\nAntilink action set to ${setAction}`);
+        return extra.reply(`✅ *SUCCESS*\n\nAntilink action set to ${setAction}`);
       }
       
       if (opt === 'get') {
         const settings = database.getGroupSettings(extra.from);
         const status = settings.antilink ? 'ON' : 'OFF';
         const action = settings.antilinkAction || 'delete';
-        return extra.reply(`🔗 ANTILINK CONFIG\n\n*Status*: ${status}\n*Action*: ${action}`);
+        return extra.reply(`🔗 ANTILINK CONFIG\n\n*Status:* ${status}\n*Action:* ${action}`);
       }
       
       extra.fail();
-      return extra.reply(`❌ ERROR\n\nUse ${config.prefix || '.'}antilink for usage`);
+      return extra.reply(`❌ *ERROR*\n\nUse ${config.prefix || '.'}antilink for usage`);
       
     } catch (error) {
       extra.fail();
-      await extra.reply(`❌ ERROR\n\nSomething went wrong — try again`);
+      await extra.reply(`❌ *ERROR*\n\nSomething went wrong — try again`);
     }
   }
 };
@@ -96,7 +96,7 @@ function buildStatus(settings) {
     `🔗 *ANTILINK STATUS*\n\n` +
     `⚡ *Status:* ${status}\n` +
     `🔨 *Action:* ${action} (warn/delete/kick)\n\n` +
-    `💡 _Warn = warn 3 times then auto-kick_`
+    `> 💡 _Warn = warn 3 times then auto-kick_`
   );
 }
 

@@ -90,8 +90,8 @@ async function createApplication(sock, applicantJid, teamKey, opts = {}) {
       }
       const roleTxt = matchedMember.role ? ` as *${matchedMember.role}*` : '';
       const msg = applyingForSomeone
-        ? `❌ ERROR\n\n${mention(applicantJid)} is already in ${TEAMS[teamKey].label}${roleTxt}${whenTxt}, hey`
-        : `❌ ERROR\n\nYou're already in ${TEAMS[teamKey].label}${roleTxt}${whenTxt}, boet\n\n` +
+        ? `❌ *ERROR*\n\n${mention(applicantJid)} is already in ${TEAMS[teamKey].label}${roleTxt}${whenTxt}, hey`
+        : `❌ *ERROR*\n\nYou're already in ${TEAMS[teamKey].label}${roleTxt}${whenTxt}, boet\n\n` +
           `_Wrong entry? Ask KAMI to take it off._`;
       if (replyFn) await replyFn(msg);
       return { ok: false, error: 'already_in_crew' };
@@ -109,8 +109,8 @@ async function createApplication(sock, applicantJid, teamKey, opts = {}) {
       if (alreadyIn) {
         const teamName = getTeamDisplayName(teamKey);
         const msg = applyingForSomeone
-          ? `❌ ERROR\n\n${mention(applicantJid)} is already chilling in the ${teamName} group 🤨`
-          : `❌ ERROR\n\nYou're already in the ${teamName} group, ne 🤨`;
+          ? `❌ *ERROR*\n\n${mention(applicantJid)} is already chilling in the ${teamName} group 🤨`
+          : `❌ *ERROR*\n\nYou're already in the ${teamName} group, ne 🤨`;
         if (replyFn) await replyFn(msg);
         return { ok: false, error: 'already_in_group' };
       }
@@ -135,8 +135,8 @@ async function createApplication(sock, applicantJid, teamKey, opts = {}) {
     } else {
       const teamName = getTeamDisplayName(teamKey);
       const msg = applyingForSomeone
-        ? `❌ ERROR\n\n${mention(applicantJid)} already has a ${teamName} application waiting\nApp ID: *${dup.appUid}*`
-        : `❌ ERROR\n\nYou've already got a ${teamName} application in\nApp ID: *${dup.appUid}*`;
+        ? `❌ *ERROR*\n\n${mention(applicantJid)} already has a ${teamName} application waiting\nApp ID: *${dup.appUid}*`
+        : `❌ *ERROR*\n\nYou've already got a ${teamName} application in\nApp ID: *${dup.appUid}*`;
       if (replyFn) await replyFn(msg);
       return { ok: false, error: 'duplicate_pending' };
     }
@@ -151,19 +151,19 @@ async function createApplication(sock, applicantJid, teamKey, opts = {}) {
     });
   } catch (e) {
     console.error('[APPLY] addApplicant failed:', e.message);
-    if (replyFn) await replyFn(`❌ ERROR\n\nCouldn't create application`);
+    if (replyFn) await replyFn(`❌ *ERROR*\n\nCouldn't create application`);
     return { ok: false, error: 'db_error' };
   }
   if (!appResult.ok) {
     if (appResult.error === 'duplicate_pending') {
       const teamName = getTeamDisplayName(teamKey);
       const msg = applyingForSomeone
-        ? `❌ ERROR\n\n${mention(applicantJid)} already has a ${teamName} application waiting\nApp ID: *${appResult.existing.appUid}*`
-        : `❌ ERROR\n\nYou've already got a ${teamName} application in\nApp ID: *${appResult.existing.appUid}*`;
+        ? `❌ *ERROR*\n\n${mention(applicantJid)} already has a ${teamName} application waiting\nApp ID: *${appResult.existing.appUid}*`
+        : `❌ *ERROR*\n\nYou've already got a ${teamName} application in\nApp ID: *${appResult.existing.appUid}*`;
       if (replyFn) await replyFn(msg);
       return { ok: false, error: 'duplicate_pending' };
     }
-    if (replyFn) await replyFn(`❌ ERROR\n\nCouldn't create application`);
+    if (replyFn) await replyFn(`❌ *ERROR*\n\nCouldn't create application`);
     return { ok: false, error: 'db_error' };
   }
   const app = appResult.app;
@@ -204,13 +204,13 @@ async function createApplication(sock, applicantJid, teamKey, opts = {}) {
     }
     try { logDbChange('applicant', 'remove', app.appUid, teamKey, { status: 'pending', appUid: app.appUid }, null, 'bot'); } catch (e) {}
     const msg = applyingForSomeone
-      ? `❌ ERROR\n\nCouldn't DM ${mention(applicantJid)} the form, shame\n\n` +
+      ? `❌ *ERROR*\n\nCouldn't DM ${mention(applicantJid)} the form, shame\n\n` +
         `They've probably blocked the bot, or their privacy settings are stopping DMs.\n\n` +
         `💡 *What to do:*\n` +
         `• Get them to message the bot first (${config.prefix || '.'}start)\n` +
         `• Or let them unblock the bot and try again\n` +
         `• Or use ${config.prefix || '.'}crew apply ${teamKey} so they apply themselves`
-      : `❌ ERROR\n\nCouldn't DM you the form\nCheck if DMs are open from this bot, hey`;
+      : `❌ *ERROR*\n\nCouldn't DM you the form\nCheck if DMs are open from this bot, hey`;
     if (replyFn) await replyFn(msg);
     return { ok: false, error: 'dm_failed' };
   }

@@ -27,7 +27,7 @@ module.exports = {
 
     if (!isGroup) {
       extra.fail();
-      return extra.reply(`❌ ERROR\n\nGroups only, this one`);
+      return extra.reply(`❌ *ERROR*\n\nGroups only, this one`);
     }
 
     // Check config.crewTeams for team JIDs
@@ -38,7 +38,7 @@ module.exports = {
 
     if (!teamKey) {
       extra.fail();
-      return extra.reply(`❌ ERROR\n\nThis group isn't a crew team, shame`);
+      return extra.reply(`❌ *ERROR*\n\nThis group isn't a crew team, shame`);
     }
 
     // Get target user
@@ -78,14 +78,14 @@ module.exports = {
       try { database.removeCrewMember(from, targetJid); } catch (e) {}
       try { database.flushCrew(); } catch (e) {}
       return extra.reply(
-        `❌ ERROR\n\n${mention(targetJid)} isn't part of ${teamName}`,
+        `❌ *ERROR*\n\n${mention(targetJid)} isn't part of ${teamName}`,
         { mentions: [targetJid] }
       );
     }
 
     if (!member) {
       return extra.reply(
-        `❌ ERROR\n\n${mention(targetJid)} isn't part of ${teamName}`,
+        `❌ *ERROR*\n\n${mention(targetJid)} isn't part of ${teamName}`,
         { mentions: [targetJid] }
       );
     }

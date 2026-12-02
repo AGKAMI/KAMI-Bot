@@ -26,9 +26,9 @@ module.exports = {
         const isOn = settings.autosticker;
         const status = isOn ? 'ON' : 'OFF';
         const statusText = `📌 AUTOSTICKER STATUS\n\n` +
-          `*Status*: ${status}\n\n` +
+          `*Status:* ${status}\n\n` +
           `On, every image and video goes straight to sticker, ${voice.tag('affirm')}\n\n` +
-          `📱 *Usage*:\n` +
+          `📱 *Usage:*\n` +
           `• ${prefix}autosticker on\n` +
           `• ${prefix}autosticker off`;
         return sendButtons(sock, extra.from, {
@@ -45,26 +45,26 @@ module.exports = {
       
       if (opt === 'on') {
         if (database.getGroupSettings(extra.from).autosticker) {
-          return extra.reply(`✅ SUCCESS\n\nAutosticker was already on`);
+          return extra.reply(`✅ *SUCCESS*\n\nAutosticker was already on`);
         }
         database.updateGroupSettings(extra.from, { autosticker: true });
-        return extra.reply(`✅ SUCCESS\n\nAutosticker turned ON\n\nNow every image and video goes straight to sticker`);
+        return extra.reply(`✅ *SUCCESS*\n\nAutosticker turned ON\n\nNow every image and video goes straight to sticker`);
       }
       
       if (opt === 'off') {
         if (!database.getGroupSettings(extra.from).autosticker) {
-          return extra.reply(`⚠️ WARNING\n\nAutosticker is off already`);
+          return extra.reply(`⚠️ *WARNING*\n\nAutosticker is off already`);
         }
         database.updateGroupSettings(extra.from, { autosticker: false });
-        return extra.reply(`✅ SUCCESS\n\nAutosticker turned OFF`);
+        return extra.reply(`✅ *SUCCESS*\n\nAutosticker turned OFF`);
       }
       
       extra.fail();
-      return extra.reply(`❌ ERROR\n\nNo good: option\nUsage: ${prefix}autosticker <on/off>`);
+      return extra.reply(`❌ *ERROR*\n\nNo good: option\nUsage: ${prefix}autosticker <on/off>`);
     } catch (error) {
       console.error('[AutoSticker Command Error]:', error);
       extra.fail();
-      return extra.reply(`❌ ERROR\n\nCouldn't update the autosticker setting`);
+      return extra.reply(`❌ *ERROR*\n\nCouldn't update the autosticker setting`);
     }
   }
 };

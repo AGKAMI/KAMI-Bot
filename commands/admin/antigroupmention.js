@@ -42,49 +42,49 @@ module.exports = {
       
       if (opt === 'on') {
         if (database.getGroupSettings(extra.from).antigroupmention) {
-          return extra.reply(`✅ SUCCESS\n\nAntigroupmention was already on`);
+          return extra.reply(`✅ *SUCCESS*\n\nAntigroupmention was already on`);
         }
         database.updateGroupSettings(extra.from, { antigroupmention: true });
-        return extra.reply(`✅ SUCCESS\n\nAntigroupmention turned ON`);
+        return extra.reply(`✅ *SUCCESS*\n\nAntigroupmention turned ON`);
       }
       
       if (opt === 'off') {
         database.updateGroupSettings(extra.from, { antigroupmention: false });
-        return extra.reply('✅ SUCCESS\n\nAntigroupmention turned OFF');
+        return extra.reply('✅ *SUCCESS*\n\nAntigroupmention turned OFF');
       }
       
       if (opt === 'set') {
         if (args.length < 2) {
           extra.fail();
-          return extra.reply(`❌ ERROR\n\nGive an action: ${prefix}antigroupmention set delete | kick | warn`);
+          return extra.reply(`❌ *ERROR*\n\nGive an action: ${prefix}antigroupmention set delete | kick | warn`);
         }
         
         const setAction = args[1].toLowerCase();
         if (!['delete', 'kick', 'warn'].includes(setAction)) {
           extra.fail();
-          return extra.reply(`❌ ERROR\n\nNo good: action — choose delete, kick, or warn`);
+          return extra.reply(`❌ *ERROR*\n\nNo good: action — choose delete, kick, or warn`);
         }
         
         database.updateGroupSettings(extra.from, { 
           antigroupmentionAction: setAction,
           antigroupmention: true // Auto-enable when setting action
         });
-        return extra.reply(`✅ SUCCESS\n\nAntigroupmention action set to ${setAction}`);
+        return extra.reply(`✅ *SUCCESS*\n\nAntigroupmention action set to ${setAction}`);
       }
       
       if (opt === 'get') {
         const settings = database.getGroupSettings(extra.from);
         const status = settings.antigroupmention ? 'ON' : 'OFF';
         const action = settings.antigroupmentionAction || 'delete';
-        return extra.reply(`🛡️ ANTIGROUPMENTION CONFIG\n\n*Status*: ${status}\n*Action*: ${action}`);
+        return extra.reply(`🛡️ ANTIGROUPMENTION CONFIG\n\n*Status:* ${status}\n*Action:* ${action}`);
       }
       
       extra.fail();
-      return extra.reply(`❌ ERROR\n\nUse ${prefix}antigroupmention to see how it works`);
+      return extra.reply(`❌ *ERROR*\n\nUse ${prefix}antigroupmention to see how it works`);
       
     } catch (error) {
       extra.fail();
-      await extra.reply(`❌ ERROR\n\nSomething went wrong — try again`);
+      await extra.reply(`❌ *ERROR*\n\nSomething went wrong — try again`);
     }
   }
 };
@@ -97,7 +97,7 @@ function buildStatus(settings) {
     `🛡️ *ANTIGROUPMENTION STATUS*\n\n` +
     `⚡ *Status:* ${status}\n` +
     `🔨 *Action:* ${action} (warn/delete/kick)\n\n` +
-    `💡 _Warn = warn 3 times then auto-kick_`
+    `> 💡 _Warn = warn 3 times then auto-kick_`
   );
 }
 

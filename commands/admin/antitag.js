@@ -42,49 +42,49 @@ module.exports = {
       
       if (opt === 'on') {
         if (database.getGroupSettings(extra.from).antitag) {
-          return extra.reply(`✅ SUCCESS\n\nAntitag was already on`);
+          return extra.reply(`✅ *SUCCESS*\n\nAntitag was already on`);
         }
         database.updateGroupSettings(extra.from, { antitag: true });
-        return extra.reply(`✅ SUCCESS\n\nAntitag turned ON`);
+        return extra.reply(`✅ *SUCCESS*\n\nAntitag turned ON`);
       }
       
       if (opt === 'off') {
         database.updateGroupSettings(extra.from, { antitag: false });
-        return extra.reply('✅ SUCCESS\n\nAntitag turned OFF');
+        return extra.reply('✅ *SUCCESS*\n\nAntitag turned OFF');
       }
       
       if (opt === 'set') {
         if (args.length < 2) {
           extra.fail();
-          return extra.reply(`❌ ERROR\n\nGive an action: ${prefix}antitag set delete | kick`);
+          return extra.reply(`❌ *ERROR*\n\nGive an action: ${prefix}antitag set delete | kick`);
         }
         
         const setAction = args[1].toLowerCase();
         if (!['delete', 'kick'].includes(setAction)) {
           extra.fail();
-          return extra.reply(`❌ ERROR\n\nNo good: action — choose delete or kick`);
+          return extra.reply(`❌ *ERROR*\n\nNo good: action — choose delete or kick`);
         }
         
         database.updateGroupSettings(extra.from, { 
           antitagAction: setAction,
           antitag: true // Auto-enable when setting action
         });
-        return extra.reply(`✅ SUCCESS\n\nAntitag action set to ${setAction}`);
+        return extra.reply(`✅ *SUCCESS*\n\nAntitag action set to ${setAction}`);
       }
       
       if (opt === 'get') {
         const settings = database.getGroupSettings(extra.from);
         const status = settings.antitag ? 'ON' : 'OFF';
         const action = settings.antitagAction || 'delete';
-        return extra.reply(`📛 ANTITAG CONFIG\n\n*Status*: ${status}\n*Action*: ${action}`);
+        return extra.reply(`📛 ANTITAG CONFIG\n\n*Status:* ${status}\n*Action:* ${action}`);
       }
       
       extra.fail();
-      return extra.reply(`❌ ERROR\n\nUse ${prefix}antitag to see how it works`);
+      return extra.reply(`❌ *ERROR*\n\nUse ${prefix}antitag to see how it works`);
       
     } catch (error) {
       extra.fail();
-      await extra.reply(`❌ ERROR\n\nSomething went wrong — try again`);
+      await extra.reply(`❌ *ERROR*\n\nSomething went wrong — try again`);
     }
   }
 };

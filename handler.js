@@ -1547,7 +1547,7 @@ const handleMessage = async (sock, msg) => {
       if (!isAllowedCmd) {
         verdictReact(sock, from, msg, '🚫');
         return sock.sendMessage(from, {
-          text: `❌ ERROR\n\n` +
+          text: `❌ *ERROR*\n\n` +
                 `Ai — as a team admin you only accept or deny pending applications in DMs\n\n` +
                 `✅ Accept: \`${prefix}crew accept <App ID>\`\n` +
                 `❌ Deny: \`${prefix}crew deny <App ID> <reason>\`\n` +
@@ -1708,9 +1708,23 @@ const handleMessage = async (sock, msg) => {
         who: nameCache.who,
         reply: async (text, opts) => {
           try {
+            // Helpful-error safety net: if a command replies with ❌ and didn't
+            // already include a Try/Usage/Example hint, append command.usage so
+            // users aren't left guessing the right syntax.
+            let outText = text;
+            if (
+              typeof outText === 'string' &&
+              outText.startsWith('❌') &&
+              !/(\*Try:\*|\*Usage:\*|Usage:|Example:)/i.test(outText) &&
+              command?.usage
+            ) {
+              const pfx = config.prefix || '.';
+              const cleanUsage = String(command.usage).replace(/^[.!]/, '');
+              outText = `${outText}\n\n> 💡 *Try:* \`${pfx}${cleanUsage}\``;
+            }
             // Forward optional extras (mentions, image, etc) so @tags
             // actually resolve to names instead of raw digits.
-            const sent = await sock.sendMessage(from, { text, ...(opts || {}) }, { quoted: msg });
+            const sent = await sock.sendMessage(from, { text: outText, ...(opts || {}) }, { quoted: msg });
             // Safety net: a ❌-leading reply marks the run failed, and a
             // permission-flavoured ❌ text ("only KAMI", "admins only"…)
             // escalates to denied — so no command can reply an error and
@@ -1844,8 +1858,9 @@ const handleGroupUpdate = async (sock, update) => {
     
     // Crew sync — auto-add/remove from crew DB based on group membership.
     // Runs BEFORE the welcome/goodbye early-return so it always fires.
+    // 'leave' is treated as 'remove' (Baileys versions differ).
     try {
-      if (action === 'add' || action === 'remove') {
+      if (action === 'add' || action === 'remove' || action === 'leave') {
         for (const participant of participants) {
           const jid = typeof participant === 'string' ? participant : (participant.id || participant.jid || participant.participant);
           if (!jid || jid === sock.user?.id) continue;
@@ -1873,7 +1888,7 @@ const handleGroupUpdate = async (sock, update) => {
           if (!isInCrew) {
             const incomingNum = jid.split(':')[0].split('@')[0].replace(/\D/g, '');
             if (incomingNum) {
-              const teamMembers = database.getTeam(id).members || {};
+              const teamMembers = database.getTeam(id)?.members || {};
               for (const [memberJid] of Object.entries(teamMembers)) {
                 const memberNum = memberJid.split(':')[0].split('@')[0].replace(/\D/g, '');
                 if (memberNum && memberNum === incomingNum) {
@@ -2042,7 +2057,7 @@ const handleGroupUpdate = async (sock, update) => {
                 console.error(`[MEMBER PROTECTION] Failed to auto-promote ${jid.split('@')[0]}: ${rePromote.error}`);
               }
             }
-          } else if (action === 'remove') {
+          } else if (action === 'remove' || action === 'leave') {
             // Bridge LID/PN/device-suffix mismatches — check all JID variants
             const allVariants = [jid, ...jidVariants];
             const wasBotKicked = allVariants.some(v => _botKicked.has(v));
@@ -2052,19 +2067,25 @@ const handleGroupUpdate = async (sock, update) => {
             const isOwnerKicked = allDigits.some(d => ownerDigits.has(d));
 
             if (isInCrew) {
-              // Update inGroup status instead of removing — they're still a crew member
-              for (const variant of jidVariants) {
-                const member = database.getCrewMember(id, variant);
-                if (member) {
-                  database.updateCrewMember(id, variant, { inGroup: false });
-                  break;
+              // Remove from crew DB on leave/kick so group membership stays the source of truth
+              let removedCount = 0;
+              for (const variant of allVariants) {
+                if (database.getCrewMember(id, variant)) {
+                  database.removeCrewMember(id, variant);
+                  removedCount++;
                 }
               }
-              const directMember = database.getCrewMember(id, jid);
-              if (directMember) {
-                database.updateCrewMember(id, jid, { inGroup: false });
+              if (!removedCount && allDigits.length) {
+                const teamMembers = database.getCrewMembers(id) || {};
+                for (const memberJid of Object.keys(teamMembers)) {
+                  const memberNum = memberJid.split(':')[0].split('@')[0].replace(/\D/g, '');
+                  if (memberNum && allDigits.includes(memberNum)) {
+                    database.removeCrewMember(id, memberJid);
+                    removedCount++;
+                  }
+                }
               }
-              console.log(`[CREW SYNC] Updated ${jid.split('@')[0]} inGroup → false in ${id}`);
+              console.log(`[CREW SYNC] Removed ${jid.split('@')[0]} from ${id} (${action}, ${removedCount} entry)`);
             }
 
             // ── Owner Kick Protection ──────────────────────

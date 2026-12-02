@@ -26,7 +26,7 @@ module.exports = {
     try {
       if ((args[0] || '').toLowerCase() === 'reset') {
         fs.writeFileSync(STATS_PATH, JSON.stringify({ providers: {}, updated: Date.now() }, null, 2));
-        return extra.reply(`✅ SUCCESS\n\nTT provider stats reset`);
+        return extra.reply(`✅ *SUCCESS*\n\nTT provider stats reset`);
       }
 
       let stats;
@@ -57,7 +57,7 @@ module.exports = {
       await extra.reply(text);
     } catch (error) {
       extra.fail();
-      await extra.reply(`❌ ERROR\n\n${voice.openErr()} — try again`);
+      await extra.reply(`❌ *ERROR*\n\n${voice.openErr()} — try again`);
     }
   }
 };
