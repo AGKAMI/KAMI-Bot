@@ -450,20 +450,36 @@ async function giveUpRetrying(tag) {
     });
   } catch (e) { /* logging must never break the alert */ }
 
-  const { sendAlert, downBody } = require('./utils/alertMail');
-  const result = await sendAlert(
-    'KAMI Bot is DOWN — needs checking on the server',
-    downBody({
-      attempts: attemptNo,
-      lastError: lastCloseInfo.error,
-      lastTag: tag || lastCloseInfo.tag,
-      when: new Date().toISOString(),
-    })
-  );
-  if (result.sent) {
-    console.log('U0001F4E7 Down alert emailed to ' + process.env.ALERT_EMAIL_TO);
-  } else {
-    console.log('U0001F4E7 Down alert NOT emailed — ' + (result.reason || 'unknown reason'));
+  // Two independent notification paths. Email needs a verified domain (and
+  // SMTP is blocked on this host), the webhook needs neither — so the webhook
+  // is the one that actually reaches a phone. They run in sequence, not in
+  // competition: a failure in one must not suppress the other.
+  const mail = require('./utils/alertMail');
+  const hook = require('./utils/alertWebhook');
+  const detail = {
+    attempts: attemptNo,
+    lastError: lastCloseInfo.error,
+    lastTag: tag || lastCloseInfo.tag,
+    when: new Date().toISOString(),
+  };
+
+  if (mail.isConfigured()) {
+    const result = await mail.sendAlert(
+      'KAMI Bot is DOWN — needs checking on the server',
+      mail.downBody(detail)
+    );
+    if (result.sent) console.log(`📧 Down alert emailed to ${process.env.ALERT_EMAIL_TO} (via ${result.via || 'smtp'})`);
+    else console.log('📧 Down alert NOT emailed — ' + (result.reason || 'unknown reason'));
+  }
+
+  if (hook.isConfigured()) {
+    const result = await hook.sendWebhook(hook.downBody(detail));
+    if (result.sent) console.log('🔔 Down alert pushed to the webhook');
+    else console.log('🔔 Down alert NOT pushed — ' + (result.reason || 'unknown reason'));
+  }
+
+  if (!mail.isConfigured() && !hook.isConfigured()) {
+    console.log('   (No notification configured: see ALERT_WEBHOOK_URL / RESEND_API_KEY / SMTP_*)');
   }
 }
 
