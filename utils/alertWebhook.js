@@ -73,8 +73,18 @@ async function sendWebhook(text) {
     });
     return { sent: true, status: res.status };
   } catch (e) {
+    // Telegram and Slack both answer a rejected request with a JSON body
+    // explaining the rejection ("chat not found", "invalid_token",
+    // "method not found"). Status code alone is useless for debugging, so
+    // carry the server's own description through.
+    let detail = '';
+    const data = e && e.response && e.response.data;
+    if (data) {
+      if (typeof data === 'string') detail = data.slice(0, 300);
+      else detail = String(data.description || data.error || data.message || '').slice(0, 300);
+    }
     const code = e && e.response
-      ? `HTTP ${e.response.status}`
+      ? `HTTP ${e.response.status}${detail ? ` — ${detail}` : ''}`
       : (e && e.code) || (e && e.message) || 'unknown';
     return { sent: false, reason: code };
   }
