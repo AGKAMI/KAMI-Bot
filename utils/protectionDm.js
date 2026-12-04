@@ -1,18 +1,18 @@
 /**
  * protectionDm — Member Protection re-add offers
  *
- * When a protected member (owner-added / owner-promoted) is kicked by a
- * human admin via the native WhatsApp UI, the bot no longer re-adds them
- * instantly. It DMs the member a two-button offer instead:
+ * Primary restoration is automatic in handler.js when a human admin kicks a
+ * protected member. This module supplies the fallback two-button offer only
+ * when WhatsApp refuses the automatic re-add (for example, privacy settings):
  *
- *   🔄 Bring me back  → bot pulls them straight back in (invite-link fallback)
+ *   🔄 Bring me back  → bot retries the add / invite flow
  *   🚫 Nah I'm good   → offer cleared, protection stays armed
  *
  * Exit-method detection lives in handler.js's remove branch:
  *   bot-command kicks → _botKicked marker → skipped before this module
  *   owner UI kicks    → protection cleared → skipped before this module
- *   admin UI kicks    → offerReadd() (this module)
- *   voluntary leaves  → author undefined → no offer, left-tracker notifies owner
+ *   admin UI kicks    → automatic re-add, offerReadd() only if it fails
+ *   voluntary leaves  → author undefined → no re-add, left-tracker notifies owner
  *
  * Offers persist in database/protectionOffers.json (survive restarts),
  * one live offer per (group, member), 7-day TTL.

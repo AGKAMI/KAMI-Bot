@@ -124,10 +124,10 @@ module.exports = {
             || buildComparableIds(target).some(v => database.isOwnerProtected(chatId, v));
           if (isProtected) {
             const ownerJid = getOwnerJid(sock);
-            const attempts = database.incrementKickAttempts(chatId, target);
+            const attempts = database.incrementKickAttempts(chatId, target, extra.sender);
 
-            if (attempts >= 2) {
-              // 2nd attempt — demote the violator. Honest: only claim it
+            if (attempts >= 4) {
+              // Three DM warnings first; demote only on the next (4th) attempt. Honest: only claim it
               // when WhatsApp confirms status 200 (a refused demote resolves
               // without throwing and used to report "got demoted 💀").
               const { groupAction } = require('../../utils/groupActions');
@@ -135,7 +135,7 @@ module.exports = {
                 sock, chatId,
                 [extra.sender, ...buildComparableIds(extra.sender)], 'demote'
               );
-              database.resetKickAttempts(chatId, target);
+              if (violatorDemote.ok) database.resetKickAttempts(chatId, target, extra.sender);
               database.logProtection({
                 action: 'kick',
                 target: target,
@@ -211,11 +211,13 @@ module.exports = {
               return;
             }
 
-            // 1st attempt — warn + block
+            // Attempts 1–3 — send a private warning and block the kick.
+            // The 4th attempt reaches the demotion branch above.
             // Block — group message
             await sock.sendMessage(chatId, {
               text:
                 `🚫 *NAH BRU* 💀\n\n` +
+                `⚠️ Warning ${attempts}/3\n` +
                 `${mention(extra.sender)} — you really thought you could kick ${mention(target)}?? yoh\n\n` +
                 (ownerJid
                   ? `That's ${mention(ownerJid)}'s person wena 💀\n`
@@ -243,10 +245,11 @@ module.exports = {
             try {
               await sock.sendMessage(extra.sender, {
                 text:
-                  `🚫 *OOF* 💀\n\n` +
-                  `You really tried kicking someone KAMI added?? cheeky\n\n` +
-                  `Yoh the audacity bru 😭\n` +
-                  `Don't try that again hey`,
+                  `🚫 *WARNING ${attempts}/3* 💀\n\n` +
+                  `You tried kicking someone KAMI protected. The kick was blocked.\n\n` +
+                  (attempts < 3
+                    ? `This is warning ${attempts} of 3. One more warning and you'll be demoted.`
+                    : `This is your third warning. One more attempt and you'll be demoted.`),
               });
             } catch (e) {}
 

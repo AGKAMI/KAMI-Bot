@@ -1268,13 +1268,18 @@ const _findProtectionEntry = (groupJid, memberJid, dbName) => {
   return null;
 };
 
-const getKickAttempts = (groupJid, memberJid) => {
+const _kickActorKey = (actorJid) => _normalizeJid(actorJid) || 'unknown';
+
+const getKickAttempts = (groupJid, memberJid, actorJid = null) => {
   const entry = _findProtectionEntry(groupJid, memberJid, OWNER_PROMOTED_DB)
     || _findProtectionEntry(groupJid, memberJid, OWNER_ADDED_DB);
-  return entry ? (entry.val.kickAttempts || 0) : 0;
+  if (!entry) return 0;
+  return actorJid
+    ? (entry.val.kickAttemptsByActor?.[_kickActorKey(actorJid)] || 0)
+    : (entry.val.kickAttempts || 0);
 };
 
-const incrementKickAttempts = (groupJid, memberJid) => {
+const incrementKickAttempts = (groupJid, memberJid, actorJid = null) => {
   let entry = _findProtectionEntry(groupJid, memberJid, OWNER_PROMOTED_DB);
   let dbName = OWNER_PROMOTED_DB;
   if (!entry) {
@@ -1282,16 +1287,28 @@ const incrementKickAttempts = (groupJid, memberJid) => {
     dbName = OWNER_ADDED_DB;
   }
   if (!entry) return 0;
+  if (actorJid) {
+    const actorKey = _kickActorKey(actorJid);
+    if (!entry.val.kickAttemptsByActor) entry.val.kickAttemptsByActor = {};
+    entry.val.kickAttemptsByActor[actorKey] = (entry.val.kickAttemptsByActor[actorKey] || 0) + 1;
+    writeDB(dbName, entry.data);
+    return entry.val.kickAttemptsByActor[actorKey];
+  }
   entry.val.kickAttempts = (entry.val.kickAttempts || 0) + 1;
   writeDB(dbName, entry.data);
   return entry.val.kickAttempts;
 };
 
-const resetKickAttempts = (groupJid, memberJid) => {
+const resetKickAttempts = (groupJid, memberJid, actorJid = null) => {
   for (const dbName of [OWNER_PROMOTED_DB, OWNER_ADDED_DB]) {
     const entry = _findProtectionEntry(groupJid, memberJid, dbName);
     if (entry) {
-      entry.val.kickAttempts = 0;
+      if (actorJid) {
+        if (entry.val.kickAttemptsByActor) delete entry.val.kickAttemptsByActor[_kickActorKey(actorJid)];
+      } else {
+        entry.val.kickAttempts = 0;
+        entry.val.kickAttemptsByActor = {};
+      }
       writeDB(dbName, entry.data);
     }
   }
