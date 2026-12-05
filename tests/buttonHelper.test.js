@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { onButton, handleButtonResponse, requireOwner, isOwnerJid } = require('../utils/buttonHelper');
+const { onButton, handleButtonResponse, getLastHandlerPromise, requireOwner, isOwnerJid } = require('../utils/buttonHelper');
 
 // ── helpers ──────────────────────────────────────────────────────
 function fakeSock() {
@@ -42,7 +42,22 @@ test('short prefix still handles ids it exclusively matches', async () => {
 
   const sock = fakeSock();
   await handleButtonResponse(sock, tap('tpfx2:other'), () => Promise.resolve(true));
+  await getLastHandlerPromise();
   assert.strictEqual(hit, 'short');
+});
+
+test('explicit trailing-colon route wins a tie with an exact-id prefix', async () => {
+  let hit = null;
+  // These keys produce the same effective prefix (`tptie:`). The exact
+  // route must handle `tptie:1` as a paged action, not reset to its menu.
+  onButton('tptie', async () => { hit = 'menu'; });
+  onButton('tptie:', async () => { hit = 'page'; });
+
+  const sock = fakeSock();
+  const handled = await handleButtonResponse(sock, tap('tptie:1'), () => Promise.resolve(true));
+  assert.strictEqual(handled, true);
+  await getLastHandlerPromise();
+  assert.strictEqual(hit, 'page');
 });
 
 test('non-colon key still matches as prefix (crew:accept style)', async () => {

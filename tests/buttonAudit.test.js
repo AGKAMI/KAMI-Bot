@@ -86,10 +86,17 @@ function resolve(btnId) {
   if (keys.includes(btnId)) return btnId;
   let best = null;
   let bestLen = -1;
+  let bestIsExplicitPrefix = false;
   for (const k of keys) {
-    const p = k.endsWith(':') ? k : k + ':';
-    if (btnId.startsWith(p) && p.length > bestLen) {
+    const isExplicitPrefix = k.endsWith(':');
+    const p = isExplicitPrefix ? k : k + ':';
+    if (
+      btnId.startsWith(p) &&
+      (p.length > bestLen ||
+        (p.length === bestLen && isExplicitPrefix && !bestIsExplicitPrefix))
+    ) {
       bestLen = p.length;
+      bestIsExplicitPrefix = isExplicitPrefix;
       best = k;
     }
   }
