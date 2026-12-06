@@ -845,6 +845,19 @@ async function startBot() {
     if (connection === 'close') {
       const statusCode = lastDisconnect?.error?.output?.statusCode;
       const errorMessage = lastDisconnect?.error?.message || 'Unknown error';
+      // Remember the real reason for the give-up alert. Without this the
+      // alert said "Last error: unknown / Failure kind: RECONNECT", which
+      // tells the owner nothing about why the bot died — the one thing a
+      // 3am notification exists to convey.
+      const reasonData = lastDisconnect?.error?.data
+        ? ` ${JSON.stringify(lastDisconnect.error.data)}`
+        : '';
+      lastCloseInfo = {
+        error: statusCode
+          ? `${errorMessage} (status ${statusCode})${reasonData}`
+          : `${errorMessage} (no status code)${reasonData}`,
+        tag: statusCode ? `close-${statusCode}` : 'close-no-status',
+      };
       logConnEvent({ event: 'close', statusCode: statusCode ?? null, message: errorMessage });
 
       // 401 = loggedOut (session genuinely dead — the ONLY case allowed to delete it),
