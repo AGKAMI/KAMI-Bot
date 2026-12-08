@@ -1487,42 +1487,26 @@ const setPrefix = (newPrefix) => {
 
 // ── Member Lifecycle ──────────────────────────────────────
 
-// Get activity stats for a member in a group
+// Get activity stats for a member in a group. Group messages can be keyed by
+// PN or LID depending on the WhatsApp event; aggregate all comparable IDs so
+// a roster PN doesn't falsely show "never — 0 msgs" when stats were stored as LID.
 const getMemberActivity = (groupJid, memberJid) => {
   const statsPath = path.join(DB_PATH, 'groupStats.json');
   let stats;
   try {
     stats = JSON.parse(fs.readFileSync(statsPath, 'utf8'));
   } catch {
-    return { totalMessages: 0, daysActive: 0, lastActive: null, avgPerDay: 0 };
+    return { totalMessages: 0, daysActive: 0, lastActive: null, firstActive: null, avgPerDay: 0 };
   }
 
   const groupStats = stats[groupJid];
-  if (!groupStats) return { totalMessages: 0, daysActive: 0, lastActive: null, avgPerDay: 0 };
+  if (!groupStats) return { totalMessages: 0, daysActive: 0, lastActive: null, firstActive: null, avgPerDay: 0 };
 
-  let totalMessages = 0;
-  let daysActive = 0;
-  let lastActive = null;
-  let firstActive = null;
-
-  for (const [date, dayData] of Object.entries(groupStats)) {
-    if (dayData.users && dayData.users[memberJid]) {
-      const count = dayData.users[memberJid];
-      totalMessages += count;
-      daysActive++;
-      const dateTs = new Date(date).getTime();
-      if (!lastActive || dateTs > lastActive) {
-        lastActive = dateTs;
-      }
-      if (!firstActive || dateTs < firstActive) {
-        firstActive = dateTs;
-      }
-    }
-  }
-
-  const avgPerDay = daysActive > 0 ? (totalMessages / daysActive).toFixed(1) : 0;
-
-  return { totalMessages, daysActive, lastActive, firstActive, avgPerDay: Number(avgPerDay) };
+  return require('./utils/activityMatch').getActivityForMember(
+    groupStats,
+    memberJid,
+    buildComparableIds
+  );
 };
 
 // ── Owner exclusion helpers ─────────────────────────────────
