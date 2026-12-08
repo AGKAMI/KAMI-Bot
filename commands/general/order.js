@@ -350,9 +350,14 @@ async function sendCpm1Sections(sock, chatId, quoted) {
   }, quoted);
 }
 
-/** Generic paged list of catalog items, 9 per message, Back on the last. */
+/** Generic paged list of catalog items, 8 per message (10-button cap with
+ * Prev/Next), Back on the last. */
 async function sendCpm1List(sock, chatId, title, emoji, entries, page, backId, quoted) {
-  const PER = 9;
+  // 8 per page, NOT 9: a paged row carries up to 9 item buttons + Prev + Next
+  // = 11, and sendButtons slices to the 10-button native-flow limit — the
+  // overflow (always Next on every page after the first) was silently
+  // dropped, so paging died one tap in. 8 items + Prev + Next = 10 fits.
+  const PER = 8;
   const totalPages = Math.max(1, Math.ceil(entries.length / PER));
   const safePage = Math.max(0, Math.min(page, totalPages - 1));
   const start = safePage * PER;
