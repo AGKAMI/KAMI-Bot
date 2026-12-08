@@ -16,7 +16,11 @@ const { normalizeJidWithLid } = require('../../utils/jidHelper');
 const API_BASE = (process.env.VANTA_API_URL || 'https://cpm2-bay.vercel.app/api/store').replace(/\/$/, '');
 const WEB_BASE = (process.env.VANTA_WEB_URL || 'https://cpm2-bay.vercel.app').replace(/\/$/, '');
 const OWNER_WA = process.env.OWNER_WA || 'https://wa.me/27683993925';
-const PER_PAGE = 9;
+// 8 per page, NOT 9: a paged row carries up to 8 item buttons + Prev + Next
+// = 10, which is exactly nativeFlowMessage's cap. At 9 the row was 11 buttons
+// and sendButtons sliced the overflow — always Next — off every page after
+// the first, so paging died one tap in (47 cars, six pages, no way forward).
+const PER_PAGE = 8;
 const FETCH_TIMEOUT_MS = 15000;
 
 // ── helpers ──────────────────────────────────────────────────
@@ -120,8 +124,9 @@ async function sendCpm2Section(sock, chatId, section, page, quoted) {
   const batch = products.slice(start, start + PER_PAGE);
   const isLast = start + PER_PAGE >= products.length;
 
-  const itemSlice = isLast && batch.length === PER_PAGE ? batch.slice(0, PER_PAGE - 1) : batch;
-  const buttons = itemSlice.map((p) => ({
+  // No slot-reserving needed: 8 items + Prev + Back = 10 fits the cap, so a
+  // full final page shows every car on it.
+  const buttons = batch.map((p) => ({
     id: `order:cpm2item:${p.id}`,
     text: `${emoji} ${p.name} — ${formatCents(p.basePriceCents, p.currency)}`,
   }));
