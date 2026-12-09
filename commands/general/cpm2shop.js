@@ -83,9 +83,12 @@ async function sendCpm2Sections(sock, chatId, quoted) {
 /** One CPM2 section, live from the app. `section` is 'cars' or 'accounts'. */
 async function sendCpm2Section(sock, chatId, section, page, quoted) {
   const isAccounts = section === 'accounts';
-  const url = isAccounts
-    ? `${API_BASE}/products?game=cpm2&kind=account`
-    : `${API_BASE}/products?game=cpm2`;
+  // The public products API takes only q/featured/game — there is NO `kind`
+  // filter, and asking for one silently returns every product in the game
+  // (that's how Accounts came to list all 47 cars). Sectioning happens HERE:
+  // accounts = kind "account" (the app's Accounts hub tile); cars = everything
+  // else, mirroring the app's two-section CPM2 hub.
+  const url = `${API_BASE}/products?game=cpm2`;
 
   let products;
   try {
@@ -96,6 +99,11 @@ async function sendCpm2Section(sock, chatId, section, page, quoted) {
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const body = await resp.json();
     products = Array.isArray(body?.products) ? body.products : [];
+    // Section the flat API result the way the app's hub does (the API has
+    // no kind filter — see the url comment above).
+    products = isAccounts
+      ? products.filter((p) => p.kind === 'account')
+      : products.filter((p) => p.kind !== 'account');
   } catch (err) {
     const label = isAccounts ? 'CPM2 ACCOUNTS' : 'CPM2 CARS';
     const emoji = isAccounts ? '\u{1F464}' : '\u{1F697}';
