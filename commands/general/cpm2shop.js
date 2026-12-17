@@ -58,6 +58,32 @@ async function fetchCpm2Catalogue() {
   }
 }
 
+const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Categories come from the STORE (single source of truth) — the bot never
+// keeps its own copy. 5-minute cache: the picker re-fetches often enough to
+// pick up new categories without hammering the API on every page tap.
+const CATEGORY_TTL_MS = 5 * 60 * 1000;
+let categoryCache = { at: 0, rows: null };
+
+async function fetchCpm2Categories() {
+  if (categoryCache.rows && Date.now() - categoryCache.at < CATEGORY_TTL_MS) {
+    return categoryCache.rows;
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const resp = await fetch(`${API_BASE}/categories?game=cpm2`, { signal: controller.signal });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const body = await resp.json();
+    const cats = Array.isArray(body?.categories) ? body.categories : [];
+    categoryCache = { at: Date.now(), rows: cats };
+    return cats;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function stockLabel(p) {
   if (Number(p.stockQuantity) === 0) return '❌ Out of stock';
   if (p.exclusivity === 'one_of_one') return '💎 ONE OF ONE';
@@ -67,6 +93,101 @@ function stockLabel(p) {
 }
 
 // ── menus ────────────────────────────────────────────────────
+
+/** CPM2 category picker — the store's taxonomy (Coupes/Sedans/Hatchbacks/
+ * 4x4s/SUVs/Van), fetched live. Cars lands HERE first now, not on a flat
+ * 47-car dump. */
+async function sendCpm2Categories(sock, chatId, quoted) {
+  let cats;
+  try {
+    cats = await fetchCpm2Categories();
+  } catch {
+    return sendButtons(sock, chatId, {
+      text: `❌ *CAN'T REACH THE STORE*\n\n_Categories unavailable right now — ${voice.tag('err')}_`,
+      buttons: [
+        { id: 'order:cpm2:cars:0', text: '\u{1F504} Try Again' },
+        { id: 'order:cpm2:sections', text: '\u2B05\u{FE0F} Back' },
+      ],
+    }, quoted);
+  }
+
+  if (cats.length === 0) {
+    // Store has no categories (shouldn't happen) — degrade to the full list.
+    return sendCpm2Section(sock, chatId, 'cars', 0, quoted);
+  }
+
+  const buttons = cats.map((c) => ({
+    id: `order:cpm2:cat:${c.id}:0`,
+    text: `\u{1F697} ${c.name}`,
+  }));
+  buttons.push({ id: 'order:cpm2:cars:all', text: '\u{1F4E6} All Cars' });
+  buttons.push({ id: 'order:cpm2:sections', text: '\u2B05\u{FE0F} Back' });
+
+  await sendButtons(sock, chatId, {
+    text: '\u{1F3AE} *CPM2 CARS*\n\n_Pick a category:_',
+    buttons,
+  }, quoted);
+}
+
+/** One CPM2 category, paged. Nav (Prev/Next) is a SEPARATE message, never
+ * sharing the 10-button native-flow cap with the item row — a combined 10
+ * button row is exactly at the cap, and rows at the cap are where the Next
+ * tap kept dying for customers. */
+async function sendCpm2CategoryList(sock, chatId, categoryId, page, quoted) {
+  let products;
+  let cats;
+  try {
+    [products, cats] = await Promise.all([fetchCpm2Catalogue(), fetchCpm2Categories()]);
+  } catch {
+    return sendButtons(sock, chatId, {
+      text: `❌ *CAN'T REACH THE STORE*\n\n_${voice.tag('err')}_`,
+      buttons: [
+        { id: `order:cpm2:cat:${categoryId}:0`, text: '\u{1F504} Try Again' },
+        { id: 'order:cpm2:cats', text: '\u2B05\u{FE0F} Back' },
+      ],
+    }, quoted);
+  }
+
+  const cat = cats.find((c) => String(c.id) === String(categoryId));
+  if (!cat) {
+    return sendCpm2Categories(sock, chatId, quoted);
+  }
+
+  const list = products.filter(
+    (p) => p.kind !== 'account' && String(p.categoryId) === String(categoryId),
+  );
+
+  if (list.length === 0) {
+    return sendButtons(sock, chatId, {
+      text: `\u{1F697} *CPM2 ${cat.name.toUpperCase()}*\n\n\u23F3 _Nothing listed here yet._`,
+      buttons: [{ id: 'order:cpm2:cats', text: '\u2B05\u{FE0F} Back' }],
+    }, quoted);
+  }
+
+  const totalPages = Math.ceil(list.length / PER_PAGE);
+  const safePage = Math.max(0, Math.min(page, totalPages - 1));
+  const batch = list.slice(safePage * PER_PAGE, safePage * PER_PAGE + PER_PAGE);
+  const emoji = '\u{1F697}';
+
+  const itemButtons = batch.map((p) => ({
+    id: `order:cpm2item:${p.id}`,
+    text: `${emoji} ${p.name} — ${formatCents(p.basePriceCents, p.currency)}`,
+  }));
+
+  await sendButtons(sock, chatId, {
+    text: safePage === 0
+      ? `${emoji} *CPM2 ${cat.name.toUpperCase()}*\n\n_${list.length} available — pick one:_`
+      : `${emoji} *CPM2 ${cat.name.toUpperCase()}* — page ${safePage + 1}/${totalPages}:`,
+    buttons: itemButtons,
+  }, quoted);
+
+  const nav = [];
+  if (safePage > 0) nav.push({ id: `order:cpm2:cat:${categoryId}:${safePage - 1}`, text: '\u2B05\u{FE0F} Prev' });
+  if (safePage + 1 < totalPages) nav.push({ id: `order:cpm2:cat:${categoryId}:${safePage + 1}`, text: 'Next \u{1F51B}' });
+  nav.push({ id: 'order:cpm2:cats', text: '\u2B05\u{FE0F} Categories' });
+  await delay(300);
+  await sendButtons(sock, chatId, { text: `\u{1F4C4} Page ${safePage + 1}/${totalPages}:`, buttons: nav }, quoted);
+}
 
 /** CPM2 section picker — same shape as CPM1: accounts / cars. */
 async function sendCpm2Sections(sock, chatId, quoted) {
@@ -83,6 +204,12 @@ async function sendCpm2Sections(sock, chatId, quoted) {
 /** One CPM2 section, live from the app. `section` is 'cars' or 'accounts'. */
 async function sendCpm2Section(sock, chatId, section, page, quoted) {
   const isAccounts = section === 'accounts';
+  // The cars section is reached from the category picker, so its pager and
+  // retry ids live in their own family (order:cpm2:cars:all:<page>).
+  // `order:cpm2:cars:<page>` is the PICKER route — a flat-list Next built
+  // on the old ids would open the picker instead of page 2. Declared up
+  // here because the fetch's catch block builds a retry row from it.
+  const navBase = isAccounts ? `order:cpm2:${section}` : 'order:cpm2:cars:all';
   // The public products API takes only q/featured/game — there is NO `kind`
   // filter, and asking for one silently returns every product in the game
   // (that's how Accounts came to list all 47 cars). Sectioning happens HERE:
@@ -110,7 +237,7 @@ async function sendCpm2Section(sock, chatId, section, page, quoted) {
     return sendButtons(sock, chatId, {
       text: `❌ *CAN'T REACH THE STORE*\n\n_${label} unavailable right now — ${voice.tag('err')}_`,
       buttons: [
-        { id: `order:cpm2:${section}:0`, text: '\u{1F504} Try Again' },
+        { id: `${navBase}:0`, text: '\u{1F504} Try Again' },
         { id: 'order:cpm2:sections', text: '\u2B05\u{FE0F} Back' },
       ],
     }, quoted);
@@ -132,23 +259,29 @@ async function sendCpm2Section(sock, chatId, section, page, quoted) {
   const batch = products.slice(start, start + PER_PAGE);
   const isLast = start + PER_PAGE >= products.length;
 
-  // No slot-reserving needed: 8 items + Prev + Back = 10 fits the cap, so a
-  // full final page shows every car on it.
-  const buttons = batch.map((p) => ({
+  const itemButtons = batch.map((p) => ({
     id: `order:cpm2item:${p.id}`,
     text: `${emoji} ${p.name} — ${formatCents(p.basePriceCents, p.currency)}`,
   }));
-
-  if (safePage > 0) buttons.push({ id: `order:cpm2:${section}:${safePage - 1}`, text: '\u2B05\u{FE0F} Prev' });
-  if (!isLast) buttons.push({ id: `order:cpm2:${section}:${safePage + 1}`, text: 'Next \u{1F51B}' });
-  if (isLast) buttons.push({ id: 'order:cpm2:sections', text: '\u2B05\u{FE0F} Back to CPM2' });
 
   await sendButtons(sock, chatId, {
     text: safePage === 0
       ? `${emoji} *${label}*\n\n_${products.length} available — pick one:_`
       : `${emoji} *${label}* — page ${safePage + 1}/${totalPages}:`,
-    buttons,
+    buttons: itemButtons,
   }, quoted);
+
+  // Nav is its own message: the item row + Prev/Next used to share one
+  // 10-button native-flow row (exactly at the cap), and at the cap the Next
+  // tap kept dying for customers. Split rows never hit the ceiling.
+  const nav = [];
+  if (safePage > 0) nav.push({ id: `${navBase}:${safePage - 1}`, text: '\u2B05\u{FE0F} Prev' });
+  if (!isLast) nav.push({ id: `${navBase}:${safePage + 1}`, text: 'Next \u{1F51B}' });
+  if (isLast) nav.push({ id: 'order:cpm2:sections', text: '\u2B05\u{FE0F} Back to CPM2' });
+  if (nav.length > 0) {
+    await delay(300);
+    await sendButtons(sock, chatId, { text: `\u{1F4C4} Page ${safePage + 1}/${totalPages}:`, buttons: nav }, quoted);
+  }
 }
 
 async function sendCpm2Item(sock, chatId, productId, quoted) {
@@ -205,7 +338,9 @@ module.exports = {
   description: 'Browse the live CPM2 catalogue from the VANTA GARAGE app',
   usage: '.cpm2',
   sendCpm2Sections, // exported for order.js's CPM2 button
+    sendCpm2Categories, // exported for order.js's category picker + retry rows
     sendCpm2Section, // exported for order.js's CPM2 section rows
+    sendCpm2CategoryList, // exported for order.js's category rows
     sendCpm2Item, // exported for order.js's CPM2 product rows
 
   async execute(sock, msg, args, extra) {

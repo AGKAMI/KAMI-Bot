@@ -12,7 +12,9 @@ const config = require('../../config');
 const { sendButtons, onButton } = require('../../utils/buttonHelper');
 const { pick, SLANG, voice } = require('../../utils/format');
 const { normalizeJidWithLid } = require('../../utils/jidHelper');
-const { sendCpm2Sections, sendCpm2Section, sendCpm2Item } = require('./cpm2shop');
+const { sendCpm2Sections, sendCpm2Categories, sendCpm2Section, sendCpm2CategoryList, sendCpm2Item } = require('./cpm2shop');
+
+const navDelay = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Resolve DM JID from sender (redirects group clicks to DM)
 function toDmJid(sender) {
@@ -491,12 +493,40 @@ onButton('order:cpm2:sections', async (sock, msg, from, sender, btnId) => {
   await sendCpm2Sections(sock, target, msg);
 });
 
-// CPM2 section routes — order:cpm2:<section>:<page>, live from the app
+// CPM2 → Cars lands on the category picker (the store's taxonomy:
+// Coupes/Sedans/Hatchbacks/4x4s/SUVs/Van), not a 47-car flat dump.
+// `dest` fallback answers in-place on unresolvable DM jids — a silent
+// return is what reads to the customer as "the button does nothing".
 onButton('order:cpm2:cars:', async (sock, msg, from, sender, btnId) => {
   const target = from.endsWith('@g.us') ? toDmJid(sender) : from;
-  if (!target) return;
-  const page = parseInt(btnId.split(':')[3]) || 0;
-  await sendCpm2Section(sock, target, 'cars', page, msg);
+  await sendCpm2Categories(sock, target || from, msg);
+});
+
+// CPM2 category picker (Back / retry target)
+onButton('order:cpm2:cats', async (sock, msg, from, sender, btnId) => {
+  const target = from.endsWith('@g.us') ? toDmJid(sender) : from;
+  await sendCpm2Categories(sock, target || from, msg);
+});
+
+// CPM2 category rows — order:cpm2:cat:<categoryId>:<page>
+onButton('order:cpm2:cat:', async (sock, msg, from, sender, btnId) => {
+  const target = from.endsWith('@g.us') ? toDmJid(sender) : from;
+  const parts = btnId.split(':');
+  const catId = parts[3];
+  const page = parseInt(parts[4]) || 0;
+  await sendCpm2CategoryList(sock, target || from, catId, page, msg);
+});
+
+// CPM2 → Cars → All Cars (the flat catalogue, paged)
+onButton('order:cpm2:cars:all', async (sock, msg, from, sender, btnId) => {
+  const target = from.endsWith('@g.us') ? toDmJid(sender) : from;
+  await sendCpm2Section(sock, target || from, 'cars', 0, msg);
+});
+
+onButton('order:cpm2:cars:all:', async (sock, msg, from, sender, btnId) => {
+  const target = from.endsWith('@g.us') ? toDmJid(sender) : from;
+  const page = parseInt(btnId.split(':')[4]) || 0;
+  await sendCpm2Section(sock, target || from, 'cars', page, msg);
 });
 
 onButton('order:cpm2:accounts:', async (sock, msg, from, sender, btnId) => {
