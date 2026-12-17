@@ -324,6 +324,15 @@ onButton('order:main', async (sock, msg, from, sender, btnId) => {
 
 const CPM1_CAR_CATS = ['flags', 'security', 'police', 'premium'];
 
+/** Category labels/counts for the CPM1 cars picker — same taxonomy as the
+ * store's car categories (flag / security / police / premium). */
+const CPM1_CAR_CAT_META = [
+  { id: 'flags',    label: 'Flag Cars',     emoji: '\u{1F1FF}\u{1F1E6}\u{1F697}' },
+  { id: 'security', label: 'Security Cars', emoji: '\u{1F6E1}\u{FE0F}' },
+  { id: 'police',   label: 'Police Cars',   emoji: '\u{1F6A8}' },
+  { id: 'premium',  label: 'Premium Cars',  emoji: '\u{1F48E}\u{1F3CE}\u{FE0F}' },
+];
+
 function cpm1CarItems() {
   const out = [];
   for (const cat of CPM1_CAR_CATS) {
@@ -332,6 +341,10 @@ function cpm1CarItems() {
     }
   }
   return out;
+}
+
+function cpm1CarCategoryItems(catId) {
+  return Object.entries(catalog[catId] || {}).map(([key, item]) => ({ key, item, cat: catId }));
 }
 
 function cpm1AccountItems() {
@@ -352,7 +365,7 @@ async function sendCpm1Sections(sock, chatId, quoted) {
 
 /** Generic paged list of catalog items, 8 per message (10-button cap with
  * Prev/Next), Back on the last. */
-async function sendCpm1List(sock, chatId, title, emoji, entries, page, backId, quoted) {
+async function sendCpm1List(sock, chatId, title, emoji, entries, page, backId, quoted, finalBackId = 'order:cpm1') {
   // 8 per page, NOT 9: a paged row carries up to 9 item buttons + Prev + Next
   // = 11, and sendButtons slices to the 10-button native-flow limit — the
   // overflow (always Next on every page after the first) was silently
@@ -372,7 +385,7 @@ async function sendCpm1List(sock, chatId, title, emoji, entries, page, backId, q
 
   if (safePage > 0) buttons.push({ id: `${backId}:${safePage - 1}`, text: '\u2B05\u{FE0F} Prev' });
   if (!isLast) buttons.push({ id: `${backId}:${safePage + 1}`, text: 'Next \u{1F51B}' });
-  if (isLast) buttons.push({ id: 'order:cpm1', text: '\u2B05\u{FE0F} Back to CPM1' });
+  if (isLast) buttons.push({ id: finalBackId, text: '\u2B05\u{FE0F} Back' });
 
   await sendButtons(sock, chatId, {
     text: safePage === 0
@@ -403,18 +416,50 @@ onButton('order:cpm1:accounts', async (sock, msg, from, sender, btnId) => {
   await sendCpm1List(sock, target, 'CPM1 ACCOUNTS', '\u{1F4B0}', items, 0, 'order:cpm1:accounts', msg);
 });
 
-// CPM1 → Cars (flags + security + police + premium, one flat catalogue)
+// CPM1 → Cars → category picker (flag / security / police / premium, live
+// counts) — the same taxonomy the store shows. The flat all-cars list stays
+// reachable through the legacy pager handler below for buttons already open
+// in older chats.
 onButton('order:cpm1:cars', async (sock, msg, from, sender, btnId) => {
   const target = from.endsWith('@g.us') ? toDmJid(sender) : from;
-  if (!target) return;
-  const items = cpm1CarItems();
-  if (items.length === 0) {
-    return sendButtons(sock, target, {
-      text: '\u{1F697} *CPM1 CARS*\n\n\u23F3 _None yet._',
-      buttons: [{ id: 'order:cpm1', text: '\u2B05\u{FE0F} Back' }],
+    // Unresolvable DM jid (rare LID cases): answer in-place instead of a silent
+    // no-op, which reads to the customer as "the button does nothing".
+    const dest = target || from;
+  const buttons = CPM1_CAR_CAT_META
+    .filter((c) => Object.keys(catalog[c.id] || {}).length > 0)
+    .map((c) => ({
+      id: `order:cpm1:cat:${c.id}:0`,
+      text: `${c.emoji} ${c.label} (${Object.keys(catalog[c.id] || {}).length})`,
+    }));
+  buttons.push({ id: 'order:cpm1', text: '\u2B05\u{FE0F} Back' });
+  await sendButtons(sock, dest, {
+    text: '\u{1F697} *CPM1 CARS*\n\n_Pick a category:_',
+    buttons,
+  }, msg);
+});
+
+// CPM1 cars → one category, paged (8 items + Prev/Next = the 10-button cap)
+onButton('order:cpm1:cat:', async (sock, msg, from, sender, btnId) => {
+  const target = from.endsWith('@g.us') ? toDmJid(sender) : from;
+  const dest = target || from;
+  const parts = btnId.split(':');
+  const catId = parts[3];
+  const page = parseInt(parts[4]) || 0;
+  const meta = CPM1_CAR_CAT_META.find((c) => c.id === catId);
+  if (!meta) {
+    return sendButtons(sock, dest, {
+      text: '\u274C *CATEGORY NOT FOUND*',
+      buttons: [{ id: 'order:cpm1:cars', text: '\u2B05\u{FE0F} Back to categories' }],
     }, msg);
   }
-  await sendCpm1List(sock, target, 'CPM1 CARS', '\u{1F697}', items, 0, 'order:cpm1:cars', msg);
+  const items = cpm1CarCategoryItems(catId);
+  if (items.length === 0) {
+    return sendButtons(sock, dest, {
+      text: `${meta.emoji} *CPM1 ${meta.label.toUpperCase()}*\n\n\u23F3 _None yet._`,
+      buttons: [{ id: 'order:cpm1:cars', text: '\u2B05\u{FE0F} Back' }],
+    }, msg);
+  }
+  await sendCpm1List(sock, dest, `CPM1 ${meta.label.toUpperCase()}`, meta.emoji, items, page, `order:cpm1:cat:${catId}`, msg, 'order:cpm1:cars');
 });
 
 // CPM1 → Services (mods: headlights / callipers / shiny rims)
@@ -427,16 +472,16 @@ onButton('order:cpm1:services', async (sock, msg, from, sender, btnId) => {
 // CPM1 section paging
 onButton('order:cpm1:cars:', async (sock, msg, from, sender, btnId) => {
   const target = from.endsWith('@g.us') ? toDmJid(sender) : from;
-  if (!target) return;
+  const dest = target || from;
   const page = parseInt(btnId.split(':')[3]) || 0;
-  await sendCpm1List(sock, target, 'CPM1 CARS', '\u{1F697}', cpm1CarItems(), page, 'order:cpm1:cars', msg);
+  await sendCpm1List(sock, dest, 'CPM1 CARS', '\u{1F697}', cpm1CarItems(), page, 'order:cpm1:cars', msg);
 });
 
 onButton('order:cpm1:accounts:', async (sock, msg, from, sender, btnId) => {
   const target = from.endsWith('@g.us') ? toDmJid(sender) : from;
-  if (!target) return;
+  const dest = target || from;
   const page = parseInt(btnId.split(':')[3]) || 0;
-  await sendCpm1List(sock, target, 'CPM1 ACCOUNTS', '\u{1F4B0}', cpm1AccountItems(), page, 'order:cpm1:accounts', msg);
+  await sendCpm1List(sock, dest, 'CPM1 ACCOUNTS', '\u{1F4B0}', cpm1AccountItems(), page, 'order:cpm1:accounts', msg);
 });
 
 // CPM2 game button — section picker (accounts / cars)
