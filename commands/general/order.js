@@ -315,8 +315,10 @@ async function sendItemDetail(sock, chatId, itemId, quoted) {
 
 // Main menu
 onButton('order:main', async (sock, msg, from, sender, btnId) => {
-  const target = from.endsWith('@g.us') ? toDmJid(sender) : from;
-  if (!target) return;
+  const dmTarget = from.endsWith('@g.us') ? toDmJid(sender) : from;
+    // In-place fallback (2026-12-17 lockdown): a silent return reads as a dead
+    // button — "Next does nothing" was exactly this. Answer in the group instead.
+    const target = dmTarget || from;
   await sendMainMenu(sock, target, msg);
 });
 
@@ -399,15 +401,19 @@ async function sendCpm1List(sock, chatId, title, emoji, entries, page, backId, q
 
 // CPM1 game button — section picker (accounts / cars / services)
 onButton('order:cpm1', async (sock, msg, from, sender, btnId) => {
-  const target = from.endsWith('@g.us') ? toDmJid(sender) : from;
-  if (!target) return;
+  const dmTarget = from.endsWith('@g.us') ? toDmJid(sender) : from;
+    // In-place fallback (2026-12-17 lockdown): a silent return reads as a dead
+    // button — "Next does nothing" was exactly this. Answer in the group instead.
+    const target = dmTarget || from;
   await sendCpm1Sections(sock, target, msg);
 });
 
 // CPM1 → Accounts
 onButton('order:cpm1:accounts', async (sock, msg, from, sender, btnId) => {
-  const target = from.endsWith('@g.us') ? toDmJid(sender) : from;
-  if (!target) return;
+  const dmTarget = from.endsWith('@g.us') ? toDmJid(sender) : from;
+    // In-place fallback (2026-12-17 lockdown): a silent return reads as a dead
+    // button — "Next does nothing" was exactly this. Answer in the group instead.
+    const target = dmTarget || from;
   const items = cpm1AccountItems();
   if (items.length === 0) {
     return sendButtons(sock, target, {
@@ -466,8 +472,10 @@ onButton('order:cpm1:cat:', async (sock, msg, from, sender, btnId) => {
 
 // CPM1 → Services (mods: headlights / callipers / shiny rims)
 onButton('order:cpm1:services', async (sock, msg, from, sender, btnId) => {
-  const target = from.endsWith('@g.us') ? toDmJid(sender) : from;
-  if (!target) return;
+  const dmTarget = from.endsWith('@g.us') ? toDmJid(sender) : from;
+    // In-place fallback (2026-12-17 lockdown): a silent return reads as a dead
+    // button — "Next does nothing" was exactly this. Answer in the group instead.
+    const target = dmTarget || from;
   await sendModsMenu(sock, target, msg);
 });
 
@@ -488,8 +496,10 @@ onButton('order:cpm1:accounts:', async (sock, msg, from, sender, btnId) => {
 
 // CPM2 game button — section picker (accounts / cars)
 onButton('order:cpm2:sections', async (sock, msg, from, sender, btnId) => {
-  const target = from.endsWith('@g.us') ? toDmJid(sender) : from;
-  if (!target) return;
+  const dmTarget = from.endsWith('@g.us') ? toDmJid(sender) : from;
+    // In-place fallback (2026-12-17 lockdown): a silent return reads as a dead
+    // button — "Next does nothing" was exactly this. Answer in the group instead.
+    const target = dmTarget || from;
   await sendCpm2Sections(sock, target, msg);
 });
 
@@ -530,8 +540,10 @@ onButton('order:cpm2:cars:all:', async (sock, msg, from, sender, btnId) => {
 });
 
 onButton('order:cpm2:accounts:', async (sock, msg, from, sender, btnId) => {
-  const target = from.endsWith('@g.us') ? toDmJid(sender) : from;
-  if (!target) return;
+  const dmTarget = from.endsWith('@g.us') ? toDmJid(sender) : from;
+    // In-place fallback (2026-12-17 lockdown): a silent return reads as a dead
+    // button — "Next does nothing" was exactly this. Answer in the group instead.
+    const target = dmTarget || from;
   const page = parseInt(btnId.split(':')[3]) || 0;
   await sendCpm2Section(sock, target, 'accounts', page, msg);
 });
@@ -541,23 +553,29 @@ onButton('order:cpm2:accounts:', async (sock, msg, from, sender, btnId) => {
 // prefix is bare 'order:cpm2:' with no handler of its own; without this the
 // button-audit flags it unroutable and a stale/stray id would dead-end.
 onButton('order:cpm2:', async (sock, msg, from, sender, btnId) => {
-  const target = from.endsWith('@g.us') ? toDmJid(sender) : from;
-  if (!target) return;
+  const dmTarget = from.endsWith('@g.us') ? toDmJid(sender) : from;
+    // In-place fallback (2026-12-17 lockdown): a silent return reads as a dead
+    // button — "Next does nothing" was exactly this. Answer in the group instead.
+    const target = dmTarget || from;
   await sendCpm2Sections(sock, target, msg);
 });
 
 // CPM2 product rows — detail + order handoff
 onButton('order:cpm2item:', async (sock, msg, from, sender, btnId) => {
-  const target = from.endsWith('@g.us') ? toDmJid(sender) : from;
-  if (!target) return;
+  const dmTarget = from.endsWith('@g.us') ? toDmJid(sender) : from;
+    // In-place fallback (2026-12-17 lockdown): a silent return reads as a dead
+    // button — "Next does nothing" was exactly this. Answer in the group instead.
+    const target = dmTarget || from;
   const productId = btnId.split(':')[2];
   await sendCpm2Item(sock, target, productId, msg);
 });
 
 // Category menus
 onButton('order:cat:', async (sock, msg, from, sender, btnId) => {
-  const target = from.endsWith('@g.us') ? toDmJid(sender) : from;
-  if (!target) return;
+  const dmTarget = from.endsWith('@g.us') ? toDmJid(sender) : from;
+    // In-place fallback (2026-12-17 lockdown): a silent return reads as a dead
+    // button — "Next does nothing" was exactly this. Answer in the group instead.
+    const target = dmTarget || from;
   const parts = btnId.split(':');
   const catId = parts[2];
 
@@ -573,8 +591,10 @@ onButton('order:cat:', async (sock, msg, from, sender, btnId) => {
 
 // Mod sub-category menus
 onButton('order:sub:', async (sock, msg, from, sender, btnId) => {
-  const target = from.endsWith('@g.us') ? toDmJid(sender) : from;
-  if (!target) return;
+  const dmTarget = from.endsWith('@g.us') ? toDmJid(sender) : from;
+    // In-place fallback (2026-12-17 lockdown): a silent return reads as a dead
+    // button — "Next does nothing" was exactly this. Answer in the group instead.
+    const target = dmTarget || from;
   const parts = btnId.split(':');
   const subId = parts[2];
   const sub = MOD_SUBS.find(s => s.id === subId);
@@ -591,8 +611,10 @@ onButton('order:sub:', async (sock, msg, from, sender, btnId) => {
 
 // Item detail
 onButton('order:item:', async (sock, msg, from, sender, btnId) => {
-  const target = from.endsWith('@g.us') ? toDmJid(sender) : from;
-  if (!target) return;
+  const dmTarget = from.endsWith('@g.us') ? toDmJid(sender) : from;
+    // In-place fallback (2026-12-17 lockdown): a silent return reads as a dead
+    // button — "Next does nothing" was exactly this. Answer in the group instead.
+    const target = dmTarget || from;
   const itemId = btnId.replace('order:item:', '');
   await sendItemDetail(sock, target, itemId, msg);
 });

@@ -351,10 +351,13 @@ module.exports = {
       if (isGroup) {
         await sock.sendMessage(from, { text: `🏁 _check your DMs for the CPM2 garage._` }, { quoted: msg });
       }
-      if (!target) return;
-      // Unblock so DMs land (same as .order's group → DM redirect)
-      try { await sock.updateBlockStatus(target, 'unblock'); } catch (e) {}
-      await sendCpm2Sections(sock, target, msg);
+      // In-place fallback (2026-12-17 lockdown): the group nudge above says
+      // "check your DMs" — when the DM jid fails to resolve, the menu must
+      // still answer in place instead of a silent no-op (dead-button report).
+      const dest = target || from;
+      // Unblock so DMs land (only on the real DM jid — never the group jid)
+      if (target) { try { await sock.updateBlockStatus(target, 'unblock'); } catch (e) {} }
+      await sendCpm2Sections(sock, dest, msg);
     } catch (error) {
       console.error('[CPM2SHOP] command error:', error);
       extra.fail();
