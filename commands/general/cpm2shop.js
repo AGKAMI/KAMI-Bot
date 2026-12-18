@@ -92,9 +92,25 @@ function stockLabel(p) {
   return '✅ In stock';
 }
 
-// ── menus ────────────────────────────────────────────────────
+// ── category banners ──
+// Each store category carries a cover imageUrl (e.g. /covers/categories/cpm2-coupes.jpg).
+// WhatsApp fetches images by URL, so we never hold images locally — we just send the URL.
+// Banner is cosmetic: a failure never blocks the store flow.
+async function sendCategoryBanner(sock, chatId, category, quoted) {
+  const imageUrl = category?.imageUrl;
+  if (!imageUrl) return; // CPM1 categories have no cover yet — skip silently
+  const full = imageUrl.startsWith('http') ? imageUrl : `${WEB_BASE}${imageUrl}`;
+  try {
+    await sock.sendMessage(chatId, {
+      image: { url: full },
+      caption: `*${category.name.toUpperCase()}*\n_${category.description || 'Store category'}_`,
+    }, { quoted });
+  } catch (e) {
+    // Banner is cosmetic — swallow so the store still lands.
+    }
+    }
 
-/** CPM2 category picker — the store's taxonomy (Coupes/Sedans/Hatchbacks/
+    /** CPM2 category picker — the store's taxonomy (Coupes/Sedans/Hatchbacks/
  * 4x4s/SUVs/Van), fetched live. Cars lands HERE first now, not on a flat
  * 47-car dump. */
 async function sendCpm2Categories(sock, chatId, quoted) {
@@ -152,6 +168,9 @@ async function sendCpm2CategoryList(sock, chatId, categoryId, page, quoted) {
   if (!cat) {
     return sendCpm2Categories(sock, chatId, quoted);
   }
+
+  // Category banner first — the store's cover image for this category.
+  await sendCategoryBanner(sock, chatId, cat, quoted);
 
   const list = products.filter(
     (p) => p.kind !== 'account' && String(p.categoryId) === String(categoryId),
@@ -342,6 +361,7 @@ module.exports = {
     sendCpm2Section, // exported for order.js's CPM2 section rows
     sendCpm2CategoryList, // exported for order.js's category rows
     sendCpm2Item, // exported for order.js's CPM2 product rows
+  sendCategoryBanner, // exported for order.js's CPM1 category rows
 
   async execute(sock, msg, args, extra) {
     try {
