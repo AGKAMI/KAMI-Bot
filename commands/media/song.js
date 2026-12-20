@@ -6,15 +6,19 @@
 const { execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 const yts = require('yt-search');
 const config = require('../../config');
 const { bold, italic, pick, SLANG, voice } = require('../../utils/format');
+const { resolveYtDlpPath } = require('../../utils/ytDlp');
 
-const YTDL_PATH = '/home/container/.local/bin/yt-dlp';
+const YTDL_PATH = resolveYtDlpPath();
 
 // Cap the in-RAM audio read — yt-dlp streams to disk, but readFileSync of an
 // unbounded file is the OOM vector left on a 256MB box.
 const MAX_AUDIO_BYTES = 32 * 1024 * 1024;
+const createAudioOutputPath = (tempDir = os.tmpdir()) =>
+  path.join(tempDir, `kami-song-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.mp3`);
 
 let activeAudioDownloads = 0;
 
@@ -25,6 +29,7 @@ module.exports = {
   category: 'media',
   description: 'Download audio from YouTube (yt-dlp, no API key needed)',
   usage: '.song <song name or YouTube link>',
+  _internals: { resolveYtDlpPath, createAudioOutputPath },
 
   async execute(sock, msg, args, extra) {
     const prefix = config.prefix || '.';
@@ -74,14 +79,16 @@ module.exports = {
         // audio-quality 0 can blow past that if buffered whole.
         const audioSize = fs.statSync(audioFile).size;
         if (audioSize > MAX_AUDIO_BYTES) {
-          fs.unlinkSync(audioFile);
           throw new Error(`audio too large (${Math.round(audioSize / 1048576)}MB > ${MAX_AUDIO_BYTES / 1048576}MB)`);
         }
         audioBuffer = fs.readFileSync(audioFile);
-        fs.unlinkSync(audioFile); // delete temp file after reading
       } catch (dlErr) {
         extra.fail();
         return await extra.edit(sent.key, `❌ _${voice.openErr()} — read failed: ${dlErr.message}_`);
+      } finally {
+        if (audioFile) {
+          try { fs.unlinkSync(audioFile); } catch (_) {}
+        }
       }
 
       if (!audioBuffer || audioBuffer.length === 0) {
@@ -109,22 +116,24 @@ module.exports = {
 };
 
 async function downloadAudio(url) {
-  const tmpFile = path.join(__dirname, `../../temp/song_${Date.now()}.mp3`);
+  const tmpFile = createAudioOutputPath();
+  await fs.promises.mkdir(path.dirname(tmpFile), { recursive: true });
   return new Promise((resolve, reject) => {
     execFile(YTDL_PATH, [
       url,
       '--extract-audio',
       '--audio-format', 'mp3',
       '--audio-quality', '0',
-      '--output', tmpFile,
+      '--output', tmpFile.replace(/\.mp3$/, '.%(ext)s'),
       '--no-playlist',
       '--no-warnings',
-      '--no-check-certificate',
+      '--no-check-certificates',
       '--retries', '3',
       '--fragment-retries', '3'
     ], { timeout: 120000, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
       if (err) {
-        reject(new Error(err.message || stderr || 'yt-dlp failed'));
+        fs.promises.unlink(tmpFile).catch(() => {});
+        reject(new Error(stderr?.trim() || err.message || 'yt-dlp failed'));
         return;
       }
       if (!fs.existsSync(tmpFile)) {
