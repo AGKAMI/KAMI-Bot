@@ -438,7 +438,24 @@ const isTeamAdmin = (jid) => {
 
 // ==================== Crew Functions ====================
 
-const getCrew = () => readDB(CREW_DB);
+const getCrew = () => {
+  const crew = readDB(CREW_DB);
+  // A valid JSON file containing `null` (or another non-object value) is
+  // still unusable as the crew store. Recover with an empty root instead
+  // of letting every crew command crash while reading `.groups`.
+  if (!crew || typeof crew !== 'object' || Array.isArray(crew)) {
+    const recovered = { groups: {}, teamMap: {} };
+    writeDB(CREW_DB, recovered);
+    return recovered;
+  }
+  if (!crew.groups || typeof crew.groups !== 'object' || Array.isArray(crew.groups)) {
+    crew.groups = {};
+  }
+  if (!crew.teamMap || typeof crew.teamMap !== 'object' || Array.isArray(crew.teamMap)) {
+    crew.teamMap = {};
+  }
+  return crew;
+};
 
 const updateCrew = (data) => writeDB(CREW_DB, data);
 
@@ -606,6 +623,7 @@ const getCrewEvent = (groupJid, eventId) => {
 // 'upcoming'.
 const getCrewEvents = (groupJid) => {
   const team = getTeam(groupJid);
+  if (!team) return {};
   const events = team.events || {};
   const now = Date.now();
   let flipped = false;
@@ -1120,7 +1138,7 @@ const getCustomRoles = (groupJid) => {
 
   // 2. Fall back to teamMap roles
   const team = getTeam(groupJid);
-  if (team.roles && team.roles.length > 0) {
+  if (team?.roles && team.roles.length > 0) {
     return team.roles;
   }
 
