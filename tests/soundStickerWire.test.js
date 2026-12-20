@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { proto } = require('@whiskeysockets/baileys');
 const {
   encodeVarint,
   lengthDelimitedField,
@@ -46,6 +47,15 @@ function fields(buffer) {
   }
   return out;
 }
+
+test('Baileys encodes the StickerMessage animated flag', () => {
+  const stickerFields = fields(proto.Message.StickerMessage.encode({ isAnimated: true }).finish());
+  assert.deepEqual(stickerFields.find(field => field.number === 13), {
+    number: 13,
+    wire: 0,
+    value: 1,
+  });
+});
 
 test('varint and protobuf field helpers encode field numbers above 127', () => {
   assert.deepEqual(encodeVarint(134), Buffer.from([0x86, 0x01]));
