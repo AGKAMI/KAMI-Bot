@@ -59,7 +59,7 @@ module.exports = {
         if (await openPicker(sock, msg, extra.from, 'demote', { groupMetadata: extra.groupMetadata })) return;
         extra.fail();
         return extra.reply(
-          `❌ ERROR\n\n` +
+          `❌ *ERROR*\n\n` +
           `Tag or reply to somebody\n\n` +
           `Usage:\n` +
           `• ${config.prefix || '.'}demote @user\n` +
@@ -90,7 +90,7 @@ module.exports = {
         if (!isAdmin) {
           extra.fail();
           return extra.reply(
-            `❌ ERROR\n\n` +
+            `❌ *ERROR*\n\n` +
             `${mention(target)} isn't an admin\n\n` +
             `Can't demote someone who isn't an admin, hey`
           );
@@ -319,7 +319,7 @@ module.exports = {
         extra.fail();
         return await sock.sendMessage(extra.from, {
           text:
-            `❌ ERROR\n\n` +
+            `❌ *ERROR*\n\n` +
             `Couldn't demote ${mention(target)} — ${demoteOutcome.error || 'not admin / not allowed'}\n\n` +
             `_They may not be an admin, or I lack permission_`,
           mentions: [target],
@@ -336,7 +336,7 @@ module.exports = {
 
       await sendButtons(sock, extra.from, {
         text:
-          `✅ SUCCESS\n\n` +
+          `✅ *SUCCESS*\n\n` +
           `⬇️ DEMOTED\n\n` +
           `${mention(target)} is no longer a group admin, shame${demoteNote}\n\n` +
           `_${voice.react('ok')}_`,
@@ -351,7 +351,7 @@ module.exports = {
       console.error('Demote error:', error);
       const reason = error?.message || error?.output?.payload?.message || 'Unknown error';
       extra.fail();
-      await extra.reply(`❌ ERROR\n\nCouldn't demote — ${reason}`);
+      await extra.reply(`❌ *ERROR*\n\nCouldn't demote — ${reason}`);
     }
   },
 };
@@ -404,7 +404,7 @@ onButton('admin:promote', async (sock, msg, from, sender, btnId) => {
       if (isAlreadyAdmin) {
         return await sock.sendMessage(from, {
           text:
-            `❌ ERROR\n\n` +
+            `❌ *ERROR*\n\n` +
             `${mention(target)} is already an admin, ne`,
           mentions: [target],
         }, { quoted: msg });
@@ -417,7 +417,7 @@ onButton('admin:promote', async (sock, msg, from, sender, btnId) => {
     if (!promoteOutcome.ok) {
       return await sock.sendMessage(from, {
         text:
-          `❌ ERROR\n\n` +
+          `❌ *ERROR*\n\n` +
           `Couldn't promote ${mention(target)} — ${promoteOutcome.error || 'not allowed'}\n\n` +
           `_Check I'm a group admin, shame_`,
         mentions: [target],
@@ -434,7 +434,7 @@ onButton('admin:promote', async (sock, msg, from, sender, btnId) => {
 
     await sock.sendMessage(from, {
       text:
-        `✅ SUCCESS\n\n` +
+        `✅ *SUCCESS*\n\n` +
         `⬆️ PROMOTED\n\n` +
         `${mention(target)} is now a group admin, lekke${protectionNote}\n\n` +
         `_${voice.react('ok')}_`,
@@ -444,7 +444,7 @@ onButton('admin:promote', async (sock, msg, from, sender, btnId) => {
     console.error('[PROMOTE BTN] Error:', e.message);
     await sock.sendMessage(from, {
       text:
-        `❌ ERROR\n\n` +
+        `❌ *ERROR*\n\n` +
         `Couldn't promote — ${e.message || 'Unknown error'}`,
     }, { quoted: msg });
   }

@@ -91,7 +91,7 @@ module.exports = {
         if (!inCrewGroup) {
           extra.fail();
           return extra.reply(
-            `❌ ERROR\n\nThis only works in Slammed Society groups\n\n` +
+            `❌ *ERROR*\n\nThis only works in Slammed Society groups\n\n` +
             `Your group: ${extra.from.split(':')[0].split('@')[0]}`
           );
         }
@@ -113,7 +113,7 @@ module.exports = {
         } else {
           extra.fail();
           return extra.reply(
-            `❌ ERROR\n\nDon't know that team or command: ${sub}\n\n` +
+            `❌ *ERROR*\n\nDon't know that team or command: ${sub}\n\n` +
             `Use ${prefix}crew teams for the list of abbreviations\n` +
             `Use ${prefix}crew help for the commands`
           );
@@ -129,7 +129,7 @@ module.exports = {
           if (handler && handler.ownerOnly && !isOwner) {
             extra.fail();
             return extra.reply(
-              `❌ ERROR\n\nOwner-only, nobody else`
+              `❌ *ERROR*\n\nOwner-only, nobody else`
             );
           }
 
@@ -138,7 +138,7 @@ module.exports = {
             if (!isOwner && !isApproved && !isTeamAdmin) {
               extra.fail();
               return extra.reply(
-                `❌ ERROR\n\nOnly SS team admins or the owner can accept or deny applications in DMs`
+                `❌ *ERROR*\n\nOnly SS team admins or the owner can accept or deny applications in DMs`
               );
             }
             // allowed — route to handler below
@@ -148,12 +148,12 @@ module.exports = {
               if (isTeamAdmin) {
                 extra.fail();
                 return extra.reply(
-                  `❌ ERROR\n\nAi — as a team admin you only accept or deny pending applications in DMs`
+                  `❌ *ERROR*\n\nAi — as a team admin you only accept or deny pending applications in DMs`
                 );
               }
               extra.fail();
               return extra.reply(
-                `❌ ERROR\n\nIn DMs you gotta name a team\n\n` +
+                `❌ *ERROR*\n\nIn DMs you gotta name a team\n\n` +
                 `Usage: ${prefix}crew <team> ${sub} [args]\n` +
                 `Example: ${prefix}crew ssrs ${sub}\n\n` +
                 `Use ${prefix}crew teams for the abbreviations`
@@ -167,7 +167,7 @@ module.exports = {
             if (!inCrewGroup && !isOwner) {
               extra.fail();
               return extra.reply(
-                `❌ ERROR\n\nThis only works in Slammed Society groups\n\n` +
+                `❌ *ERROR*\n\nThis only works in Slammed Society groups\n\n` +
             `Your group: ${extra.from.split(':')[0].split('@')[0]}`
           );
         }
@@ -190,7 +190,7 @@ module.exports = {
       if (!actualSub) {
         extra.fail();
         return extra.reply(
-          `❌ ERROR\n\nGive a command after the team abbreviation\n\n` +
+          `❌ *ERROR*\n\nGive a command after the team abbreviation\n\n` +
           `Example: ${prefix}crew ${sub} roster`
         );
       }
@@ -201,13 +201,13 @@ module.exports = {
         // Check sub-handler permission flags
         if (handler.adminOnly && !extra.isAdmin && !isOwner) {
           extra.fail();
-          return extra.reply(`❌ ERROR\n\nYou need admin for this one, hey`);
+          return extra.reply(`❌ *ERROR*\n\nYou need admin for this one, hey`);
         }
         // Groups only — but if a team group was resolved (team-first or team
         // token), the target isn't the DM itself, so it's fine to continue.
         if (handler.groupOnly && isDM && targetJid === extra.from) {
           extra.fail();
-          return extra.reply(`❌ ERROR\n\nGroups only, this one`);
+          return extra.reply(`❌ *ERROR*\n\nGroups only, this one`);
         }
         // Inject resolved group JID into extra
         const patchedExtra = { ...extra, from: targetJid };
@@ -220,11 +220,11 @@ module.exports = {
         const aliasedHandler = subHandlers[aliased];
         if (aliasedHandler.adminOnly && !extra.isAdmin && !isOwner) {
           extra.fail();
-          return extra.reply(`❌ ERROR\n\nYou need admin for this one, hey`);
+          return extra.reply(`❌ *ERROR*\n\nYou need admin for this one, hey`);
         }
         if (aliasedHandler.groupOnly && isDM && targetJid === extra.from) {
           extra.fail();
-          return extra.reply(`❌ ERROR\n\nGroups only, this one`);
+          return extra.reply(`❌ *ERROR*\n\nGroups only, this one`);
         }
         const patchedExtra = { ...extra, from: targetJid };
         return aliasedHandler.execute(sock, msg, actualArgs, patchedExtra);
@@ -232,14 +232,14 @@ module.exports = {
 
       extra.fail();
       return extra.reply(
-        `❌ ERROR\n\nUnknown command: ${actualSub}\n\n` +
+        `❌ *ERROR*\n\nUnknown command: ${actualSub}\n\n` +
         `Use ${prefix}crew help for what's available`
       );
 
     } catch (error) {
       console.error('Crew command error:', error);
       extra.fail();
-      await extra.reply(`❌ ERROR\n\nSomething went wrong — try again`);
+      await extra.reply(`❌ *ERROR*\n\nSomething went wrong — try again`);
     }
   }
 };
@@ -251,7 +251,7 @@ async function setTeam(sock, msg, args, extra) {
   if (!abbrev) {
     extra.fail();
     return extra.reply(
-      `❌ ERROR\n\nUsage: ${prefix}crew setteam <abbrev> [team name]\n\n` +
+      `❌ *ERROR*\n\nUsage: ${prefix}crew setteam <abbrev> [team name]\n\n` +
       `Eg: ${prefix}crew setteam SSRS Royal Security\n\n` +
       `Run this IN the group you're mapping.`
     );
@@ -261,7 +261,7 @@ async function setTeam(sock, msg, args, extra) {
   if (cfgTeam && cfgTeam.jid && cfgTeam.jid !== extra.from) {
     extra.fail();
     return extra.reply(
-      `❌ ERROR\n\n*${abbrev}* is a built-in config team and it belongs to a different group\n\n` +
+      `❌ *ERROR*\n\n*${abbrev}* is a built-in config team and it belongs to a different group\n\n` +
       `Running this here would cross-wire applications and invite links\n` +
       `If the team actually moved groups, update config.js instead`
     );
@@ -270,7 +270,7 @@ async function setTeam(sock, msg, args, extra) {
   database.setTeamMap(abbrev, extra.from, teamName);
 
   await sock.sendMessage(extra.from, {
-    text: `✅ SUCCESS\n\n🏷️ TEAM MAPPED\n\n` +
+    text: `✅ *SUCCESS*\n\n🏷️ TEAM MAPPED\n\n` +
           `Abbreviation: ${bold(abbrev)}\n` +
           `Team: ${bold(teamName)}\n` +
           `Group: ${extra.from.split(':')[0].split('@')[0]}\n\n` +
@@ -328,7 +328,7 @@ async function showHelp(sock, msg, extra) {
     `• ${prefix}crew setteam <abbrev> — map a group to an abbreviation`,
     `• ${prefix}crew <abbrev> <command> — run it for a specific team`,
     ``,
-    `💡 _Example: ${prefix}crew ssrs add @user_`,
+    `> 💡 _Example: ${prefix}crew ssrs add @user_`,
     ``,
     `_${voice.open()} — Slammed Society CPM_`
   ].join('\n');

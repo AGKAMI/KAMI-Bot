@@ -41,7 +41,7 @@ module.exports = {
 👥 *Top Active Members:*
 ${topText}
 
-💡 _Type ${prefix}myactivity to see your stats._
+> 💡 _Type ${prefix}myactivity to see your stats._
 `.trim();
 
             await sock.sendMessage(from, {

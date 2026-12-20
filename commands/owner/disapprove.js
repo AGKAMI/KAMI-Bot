@@ -48,7 +48,7 @@ module.exports = {
 
     try {
       const digits = parseNumber(number);
-      if (!digits) { extra.fail(); return extra.reply(`❌ ERROR\n\n_Invalid number_`); }
+      if (!digits) { extra.fail(); return extra.reply(`❌ *ERROR*\n\n_Invalid number_`); }
 
       const removed = database.removeApprovedNumber(digits);
 
@@ -72,7 +72,7 @@ module.exports = {
     } catch (error) {
       extra.fail();
       console.error('[DISAPPROVE] error:', error);
-      await extra.reply(`❌ ERROR\n\n${voice.openErr()} — couldn't disapprove that number`);
+      await extra.reply(`❌ *ERROR*\n\n${voice.openErr()} — couldn't disapprove that number`);
     }
   },
 };

@@ -38,7 +38,7 @@ module.exports = {
         `👑 *Owner:* ${Array.isArray(config.ownerName) ? config.ownerName[0] : (config.ownerName || 'AG KAMI')}`,
         `⚡ *Prefix:* ${config.prefix || '.'}`,
         ``,
-        `💡 _${config.prefix || '.'}menu for all commands_`
+        `> 💡 _${config.prefix || '.'}menu for all commands_`
       ].join('\n');
 
       await extra.reply(text);

@@ -56,14 +56,14 @@ module.exports = {
         const fullPhone = phoneParts.join(' ');
         target = phoneToJid(fullPhone);
         if (!target) {
-          return extra.reply(`❌ ERROR\n\nThat phone number looks proper off: ${fullPhone}`);
+          return extra.reply(`❌ *ERROR*\n\nThat phone number looks proper off: ${fullPhone}`);
         }
         args = args.slice(roleIdx);
       }
 
       if (!target) {
         return extra.reply(
-          `❌ ERROR\n\nTag someone or drop a number\n\n` +
+          `❌ *ERROR*\n\nTag someone or drop a number\n\n` +
           `Usage:\n` +
           `\`${prefix}crew add @user <role>\`\n` +
           `\`${prefix}crew add 0833882383 <role>\``
@@ -86,7 +86,7 @@ module.exports = {
           try { database.flushCrew(); } catch (e) {}
         } else {
           return extra.reply(
-            `❌ ERROR\n\n${mention(target)} is already in the crew, hey\n` +
+            `❌ *ERROR*\n\n${mention(target)} is already in the crew, hey\n` +
             `Role: ${getRoleEmoji(existing.role, validRoles)} ${existing.role}`
           );
         }
@@ -184,7 +184,7 @@ module.exports = {
             : groupAddFailed
               ? `_On the crew roster now — but I could NOT get them into the WhatsApp group_ ` +
                 `(${addOutcome.error || 'privacy settings, or I\'m not admin'}).\n` +
-                `💡 _Send them the invite link manually, or check my admin status_`
+                `> 💡 _Send them the invite link manually, or check my admin status_`
             : alreadyIn
               ? `_Was already in the group — crew roster updated_`
               : `_Added to group + crew roster_`),
@@ -193,7 +193,7 @@ module.exports = {
 
     } catch (error) {
       console.error('Crew add error:', error);
-      await extra.reply(`❌ ERROR\n\n${voice.openErr()} — couldn't get them in, shame`);
+      await extra.reply(`❌ *ERROR*\n\n${voice.openErr()} — couldn't get them in, shame`);
     }
   },
 };

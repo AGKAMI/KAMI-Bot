@@ -26,7 +26,7 @@ module.exports = {
         const groupSettings = db.getGroupSettings(groupId);
         const isOn = groupSettings.welcome;
         const status = isOn ? '✅ Enabled' : '❌ Disabled';
-        const statusText = `👋 WELCOME MESSAGES\n\n*Status*: ${status}\n*Message*: ${groupSettings.welcomeMessage}\n\n📱 *Usage*: ${config.prefix || '.'}welcome on/off\n💡 *Customize*: ${config.prefix || '.'}setwelcome <message>`;
+        const statusText = `👋 WELCOME MESSAGES\n\n*Status:* ${status}\n*Message*: ${groupSettings.welcomeMessage}\n\n📱 *Usage:* ${config.prefix || '.'}welcome on/off\n💡 *Customize*: ${config.prefix || '.'}setwelcome <message>`;
         return sendButtons(sock, groupId, {
           text: statusText,
           footer: 'Welcome Settings',
@@ -41,14 +41,14 @@ module.exports = {
       db.updateGroupSettings(groupId, { welcome: enable });
       
       await sock.sendMessage(groupId, {
-        text: `✅ SUCCESS\n\nWelcome messages ${enable ? 'enabled' : 'disabled'}${enable ? '\n\nNew members get a welcome now' : ''}`
+        text: `✅ *SUCCESS*\n\nWelcome messages ${enable ? 'enabled' : 'disabled'}${enable ? '\n\nNew members get a welcome now' : ''}`
       }, { quoted: msg });
       
     } catch (error) {
       console.error('Welcome Error:', error);
       extra.fail();
       await sock.sendMessage(msg.key.remoteJid, {
-        text: `❌ ERROR\n\nSomething went wrong — try again`
+        text: `❌ *ERROR*\n\nSomething went wrong — try again`
       }, { quoted: msg });
     }
   }

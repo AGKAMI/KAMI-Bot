@@ -23,7 +23,7 @@ module.exports = {
 
     if (!isGroup) {
       extra.fail();
-      return extra.reply(`❌ ERROR\n\nGroups only, this one`);
+      return extra.reply(`❌ *ERROR*\n\nGroups only, this one`);
     }
 
     // Check config.crewTeams for team JIDs
@@ -34,7 +34,7 @@ module.exports = {
 
     if (!teamKey) {
       extra.fail();
-      return extra.reply(`❌ ERROR\n\nThis group isn't a crew team, shame`);
+      return extra.reply(`❌ *ERROR*\n\nThis group isn't a crew team, shame`);
     }
 
     // Parse days (default 30)
@@ -44,7 +44,7 @@ module.exports = {
 
     if (days < 1 || days > 365) {
       extra.fail();
-      return extra.reply(`❌ ERROR\n\nDays must be 1 to 365, hey`);
+      return extra.reply(`❌ *ERROR*\n\nDays must be 1 to 365, hey`);
     }
 
     const inactive = database.getInactiveMembers(from, days);

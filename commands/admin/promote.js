@@ -39,7 +39,7 @@ module.exports = {
         if (await openPicker(sock, msg, extra.from, 'promote', { groupMetadata: extra.groupMetadata })) return;
         extra.fail();
         return extra.reply(
-          `❌ ERROR\n\n` +
+          `❌ *ERROR*\n\n` +
           `Tag or reply to somebody\n\n` +
           `Usage:\n` +
           `• ${prefix}promote @user\n` +
@@ -66,7 +66,7 @@ module.exports = {
         if (isAlreadyAdmin) {
           extra.fail();
           return extra.reply(
-            `❌ ERROR\n\n` +
+            `❌ *ERROR*\n\n` +
             `${mention(target)} is already an admin, ne\n\n` +
             `No need to promote them again, shame`
           );
@@ -80,7 +80,7 @@ module.exports = {
       if (!promoteOutcome.ok) {
         extra.fail();
         return extra.reply(
-          `❌ ERROR\n\n` +
+          `❌ *ERROR*\n\n` +
           `Couldn't promote ${mention(target)} — ${promoteOutcome.error || 'not allowed'}\n\n` +
           `_Check I'm a group admin, shame_`
         );
@@ -97,7 +97,7 @@ module.exports = {
 
       await sendButtons(sock, extra.from, {
         text:
-          `✅ SUCCESS\n\n` +
+          `✅ *SUCCESS*\n\n` +
           `⬆️ PROMOTED\n\n` +
           `${mention(target)} is now a group admin, lekke${protectionNote}\n\n` +
           `_${voice.react('ok')}_`,
@@ -112,7 +112,7 @@ module.exports = {
       console.error('Promote error:', error);
       const reason = error?.message || error?.output?.payload?.message || 'Unknown error';
       extra.fail();
-      await extra.reply(`❌ ERROR\n\nCouldn't promote — ${reason}`);
+      await extra.reply(`❌ *ERROR*\n\nCouldn't promote — ${reason}`);
     }
   },
 };

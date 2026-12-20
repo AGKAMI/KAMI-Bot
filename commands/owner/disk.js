@@ -5,9 +5,10 @@
  */
 
 const config = require('../../config');
-const { exec } = require('child_process');
+const { exec, execFile } = require('child_process');
 const util = require('util');
 const execPromise = util.promisify(exec);
+const execFilePromise = util.promisify(execFile);
 const { pick, SLANG, voice } = require('../../utils/format');
 
 module.exports = {
@@ -37,8 +38,8 @@ module.exports = {
         })
         .join('\n');
 
-      const { stdout: totalOut } = await execPromise(
-        'du -sh /home/container 2>/dev/null',
+      const { stdout: totalOut } = await execFilePromise(
+        'du', ['-sh', '/home/container'],
         { maxBuffer: 1024 * 1024, timeout: 120000, cwd: '/home/container' }
       );
       const total = totalOut.trim().split('\t')[0];
@@ -49,11 +50,11 @@ module.exports = {
       // on this 256MB box just to report a disk reading.
       let gcNote = '';
       try {
-        await execPromise('git gc --prune=now --quiet', {
+        await execFilePromise('git', ['gc', '--prune=now', '--quiet'], {
           maxBuffer: 1024 * 1024, timeout: 120000, cwd: '/home/container',
         });
-        const { stdout: gitAfter } = await execPromise(
-          'du -sh /home/container/.git 2>/dev/null',
+        const { stdout: gitAfter } = await execFilePromise(
+          'du', ['-sh', '/home/container/.git'],
           { maxBuffer: 1024 * 1024, timeout: 60000, cwd: '/home/container' }
         );
         gcNote = gitAfter.trim().split('\t')[0];
@@ -76,7 +77,7 @@ module.exports = {
     } catch (error) {
       console.error('Disk error:', error);
       extra.fail();
-      await extra.reply(`❌ ERROR\n\n${voice.openErr()} — try again`);
+      await extra.reply(`❌ *ERROR*\n\n${voice.openErr()} — try again`);
     }
   },
 };

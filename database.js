@@ -1268,13 +1268,18 @@ const _findProtectionEntry = (groupJid, memberJid, dbName) => {
   return null;
 };
 
-const getKickAttempts = (groupJid, memberJid) => {
+const _kickActorKey = (actorJid) => _normalizeJid(actorJid) || 'unknown';
+
+const getKickAttempts = (groupJid, memberJid, actorJid = null) => {
   const entry = _findProtectionEntry(groupJid, memberJid, OWNER_PROMOTED_DB)
     || _findProtectionEntry(groupJid, memberJid, OWNER_ADDED_DB);
-  return entry ? (entry.val.kickAttempts || 0) : 0;
+  if (!entry) return 0;
+  return actorJid
+    ? (entry.val.kickAttemptsByActor?.[_kickActorKey(actorJid)] || 0)
+    : (entry.val.kickAttempts || 0);
 };
 
-const incrementKickAttempts = (groupJid, memberJid) => {
+const incrementKickAttempts = (groupJid, memberJid, actorJid = null) => {
   let entry = _findProtectionEntry(groupJid, memberJid, OWNER_PROMOTED_DB);
   let dbName = OWNER_PROMOTED_DB;
   if (!entry) {
@@ -1282,16 +1287,28 @@ const incrementKickAttempts = (groupJid, memberJid) => {
     dbName = OWNER_ADDED_DB;
   }
   if (!entry) return 0;
+  if (actorJid) {
+    const actorKey = _kickActorKey(actorJid);
+    if (!entry.val.kickAttemptsByActor) entry.val.kickAttemptsByActor = {};
+    entry.val.kickAttemptsByActor[actorKey] = (entry.val.kickAttemptsByActor[actorKey] || 0) + 1;
+    writeDB(dbName, entry.data);
+    return entry.val.kickAttemptsByActor[actorKey];
+  }
   entry.val.kickAttempts = (entry.val.kickAttempts || 0) + 1;
   writeDB(dbName, entry.data);
   return entry.val.kickAttempts;
 };
 
-const resetKickAttempts = (groupJid, memberJid) => {
+const resetKickAttempts = (groupJid, memberJid, actorJid = null) => {
   for (const dbName of [OWNER_PROMOTED_DB, OWNER_ADDED_DB]) {
     const entry = _findProtectionEntry(groupJid, memberJid, dbName);
     if (entry) {
-      entry.val.kickAttempts = 0;
+      if (actorJid) {
+        if (entry.val.kickAttemptsByActor) delete entry.val.kickAttemptsByActor[_kickActorKey(actorJid)];
+      } else {
+        entry.val.kickAttempts = 0;
+        entry.val.kickAttemptsByActor = {};
+      }
       writeDB(dbName, entry.data);
     }
   }
@@ -1470,42 +1487,26 @@ const setPrefix = (newPrefix) => {
 
 // ── Member Lifecycle ──────────────────────────────────────
 
-// Get activity stats for a member in a group
+// Get activity stats for a member in a group. Group messages can be keyed by
+// PN or LID depending on the WhatsApp event; aggregate all comparable IDs so
+// a roster PN doesn't falsely show "never — 0 msgs" when stats were stored as LID.
 const getMemberActivity = (groupJid, memberJid) => {
   const statsPath = path.join(DB_PATH, 'groupStats.json');
   let stats;
   try {
     stats = JSON.parse(fs.readFileSync(statsPath, 'utf8'));
   } catch {
-    return { totalMessages: 0, daysActive: 0, lastActive: null, avgPerDay: 0 };
+    return { totalMessages: 0, daysActive: 0, lastActive: null, firstActive: null, avgPerDay: 0 };
   }
 
   const groupStats = stats[groupJid];
-  if (!groupStats) return { totalMessages: 0, daysActive: 0, lastActive: null, avgPerDay: 0 };
+  if (!groupStats) return { totalMessages: 0, daysActive: 0, lastActive: null, firstActive: null, avgPerDay: 0 };
 
-  let totalMessages = 0;
-  let daysActive = 0;
-  let lastActive = null;
-  let firstActive = null;
-
-  for (const [date, dayData] of Object.entries(groupStats)) {
-    if (dayData.users && dayData.users[memberJid]) {
-      const count = dayData.users[memberJid];
-      totalMessages += count;
-      daysActive++;
-      const dateTs = new Date(date).getTime();
-      if (!lastActive || dateTs > lastActive) {
-        lastActive = dateTs;
-      }
-      if (!firstActive || dateTs < firstActive) {
-        firstActive = dateTs;
-      }
-    }
-  }
-
-  const avgPerDay = daysActive > 0 ? (totalMessages / daysActive).toFixed(1) : 0;
-
-  return { totalMessages, daysActive, lastActive, firstActive, avgPerDay: Number(avgPerDay) };
+  return require('./utils/activityMatch').getActivityForMember(
+    groupStats,
+    memberJid,
+    buildComparableIds
+  );
 };
 
 // ── Owner exclusion helpers ─────────────────────────────────

@@ -37,7 +37,7 @@ module.exports = {
         if (await openPicker(sock, msg, extra.from, 'warnings', { groupMetadata: extra.groupMetadata })) return;
         extra.fail();
         return extra.reply(
-          `❌ ERROR\n\n` +
+          `❌ *ERROR*\n\n` +
           `Tag or reply to somebody\n\n` +
           `Usage:\n` +
           `• ${prefix}warnings @user`
@@ -127,7 +127,7 @@ onButton('admin:clearwarnings', async (sock, msg, from, sender, btnId) => {
     database.clearWarnings(from, target);
     await sock.sendMessage(from, {
       text:
-        `✅ SUCCESS\n\n` +
+        `✅ *SUCCESS*\n\n` +
         `🗑️ WARNINGS CLEARED\n\n` +
         `${mention(target)} is cleared of all warnings\n\n` +
         `_${voice.react('ok')}_`,
@@ -137,7 +137,7 @@ onButton('admin:clearwarnings', async (sock, msg, from, sender, btnId) => {
     console.error('[CLEAR WARNINGS BTN] Error:', e.message);
     await sock.sendMessage(from, {
       text:
-        `❌ ERROR\n\n` +
+        `❌ *ERROR*\n\n` +
         `Couldn't clear warnings — ${e.message || 'Unknown error'}`,
     }, { quoted: msg });
   }

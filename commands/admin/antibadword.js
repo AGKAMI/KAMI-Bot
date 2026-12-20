@@ -177,7 +177,7 @@ function buildStatus(settings, prefix) {
     `• _${prefix}delbadword <pattern>_\n` +
     `• _${prefix}antibadword exempt @user_\n` +
     `• _${prefix}antibadword exceptions_\n\n` +
-    `💡 _Patterns: *bad* = wildcard, "bad word" = phrase, bad = simple. Matching is case-insensitive._`
+    `> 💡 _Patterns: *bad* = wildcard, "bad word" = phrase, bad = simple. Matching is case-insensitive._`
   );
 }
 

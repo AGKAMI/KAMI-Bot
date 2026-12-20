@@ -111,7 +111,7 @@ module.exports = {
       if (!config.crewTeams[teamKey] || !TEAMS[teamKey]) {
         extra.fail();
         return extra.reply(
-          `❌ ERROR\n\nInvalid team\n\n` +
+          `❌ *ERROR*\n\nInvalid team\n\n` +
           `Teams: ${TEAM_ORDER.join(', ')}`
         );
       }

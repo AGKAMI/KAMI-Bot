@@ -1547,7 +1547,7 @@ const handleMessage = async (sock, msg) => {
       if (!isAllowedCmd) {
         verdictReact(sock, from, msg, '🚫');
         return sock.sendMessage(from, {
-          text: `❌ ERROR\n\n` +
+          text: `❌ *ERROR*\n\n` +
                 `Ai — as a team admin you only accept or deny pending applications in DMs\n\n` +
                 `✅ Accept: \`${prefix}crew accept <App ID>\`\n` +
                 `❌ Deny: \`${prefix}crew deny <App ID> <reason>\`\n` +
@@ -1718,9 +1718,23 @@ const handleMessage = async (sock, msg) => {
         who: nameCache.who,
         reply: async (text, opts) => {
           try {
+            // Helpful-error safety net: if a command replies with ❌ and didn't
+            // already include a Try/Usage/Example hint, append command.usage so
+            // users aren't left guessing the right syntax.
+            let outText = text;
+            if (
+              typeof outText === 'string' &&
+              outText.startsWith('❌') &&
+              !/(\*Try:\*|\*Usage:\*|Usage:|Example:)/i.test(outText) &&
+              command?.usage
+            ) {
+              const pfx = config.prefix || '.';
+              const cleanUsage = String(command.usage).replace(/^[.!]/, '');
+              outText = `${outText}\n\n> 💡 *Try:* \`${pfx}${cleanUsage}\``;
+            }
             // Forward optional extras (mentions, image, etc) so @tags
             // actually resolve to names instead of raw digits.
-            const sent = await sock.sendMessage(from, { text, ...(opts || {}) }, { quoted: msg });
+            const sent = await sock.sendMessage(from, { text: outText, ...(opts || {}) }, { quoted: msg });
             // Safety net: a ❌-leading reply marks the run failed, and a
             // permission-flavoured ❌ text ("only KAMI", "admins only"…)
             // escalates to denied — so no command can reply an error and
@@ -1854,8 +1868,9 @@ const handleGroupUpdate = async (sock, update) => {
     
     // Crew sync — auto-add/remove from crew DB based on group membership.
     // Runs BEFORE the welcome/goodbye early-return so it always fires.
+    // 'leave' is treated as 'remove' (Baileys versions differ).
     try {
-      if (action === 'add' || action === 'remove') {
+      if (action === 'add' || action === 'remove' || action === 'leave') {
         for (const participant of participants) {
           const jid = typeof participant === 'string' ? participant : (participant.id || participant.jid || participant.participant);
           if (!jid || jid === sock.user?.id) continue;
@@ -1883,7 +1898,7 @@ const handleGroupUpdate = async (sock, update) => {
           if (!isInCrew) {
             const incomingNum = jid.split(':')[0].split('@')[0].replace(/\D/g, '');
             if (incomingNum) {
-              const teamMembers = database.getTeam(id).members || {};
+              const teamMembers = database.getTeam(id)?.members || {};
               for (const [memberJid] of Object.entries(teamMembers)) {
                 const memberNum = memberJid.split(':')[0].split('@')[0].replace(/\D/g, '');
                 if (memberNum && memberNum === incomingNum) {
@@ -2052,7 +2067,7 @@ const handleGroupUpdate = async (sock, update) => {
                 console.error(`[MEMBER PROTECTION] Failed to auto-promote ${jid.split('@')[0]}: ${rePromote.error}`);
               }
             }
-          } else if (action === 'remove') {
+          } else if (action === 'remove' || action === 'leave') {
             // Bridge LID/PN/device-suffix mismatches — check all JID variants
             const allVariants = [jid, ...jidVariants];
             const wasBotKicked = allVariants.some(v => _botKicked.has(v));
@@ -2062,19 +2077,25 @@ const handleGroupUpdate = async (sock, update) => {
             const isOwnerKicked = allDigits.some(d => ownerDigits.has(d));
 
             if (isInCrew) {
-              // Update inGroup status instead of removing — they're still a crew member
-              for (const variant of jidVariants) {
-                const member = database.getCrewMember(id, variant);
-                if (member) {
-                  database.updateCrewMember(id, variant, { inGroup: false });
-                  break;
+              // Remove from crew DB on leave/kick so group membership stays the source of truth
+              let removedCount = 0;
+              for (const variant of allVariants) {
+                if (database.getCrewMember(id, variant)) {
+                  database.removeCrewMember(id, variant);
+                  removedCount++;
                 }
               }
-              const directMember = database.getCrewMember(id, jid);
-              if (directMember) {
-                database.updateCrewMember(id, jid, { inGroup: false });
+              if (!removedCount && allDigits.length) {
+                const teamMembers = database.getCrewMembers(id) || {};
+                for (const memberJid of Object.keys(teamMembers)) {
+                  const memberNum = memberJid.split(':')[0].split('@')[0].replace(/\D/g, '');
+                  if (memberNum && allDigits.includes(memberNum)) {
+                    database.removeCrewMember(id, memberJid);
+                    removedCount++;
+                  }
+                }
               }
-              console.log(`[CREW SYNC] Updated ${jid.split('@')[0]} inGroup → false in ${id}`);
+              console.log(`[CREW SYNC] Removed ${jid.split('@')[0]} from ${id} (${action}, ${removedCount} entry)`);
             }
 
             // ── Owner Kick Protection ──────────────────────
@@ -2148,27 +2169,70 @@ const handleGroupUpdate = async (sock, update) => {
                 kickProtectionFired = true;
                 console.log(`[MEMBER PROTECTION] Protected member ${jid.split('@')[0]} kicked from ${id} by ${author} — sending re-add offer`);
 
-                const memberNum = jid.split(':')[0].split('@')[0];
-
-                let offered = false;
-                try {
-                  offered = await protectionDm.offerReadd(sock, id, jid, author);
-                } catch (e) {
-                  console.error('[MEMBER PROTECTION] offer DM error:', e.message);
+                // A protected admin removed by another admin is restored
+                // automatically. Three separate attempts earn three private
+                // warnings; attempt four triggers a demotion attempt.
+                const strike = database.incrementKickAttempts(id, jid, author);
+                const readd = await groupAction(
+                  sock, id, protectionDm.candidatesFor(jid), 'add'
+                );
+                let violatorDemote = { ok: false, error: 'warning threshold not reached' };
+                if (strike >= 4) {
+                  const { buildComparableIds } = require('./utils/jidHelper');
+                  violatorDemote = await groupAction(
+                    sock, id, [author, ...buildComparableIds(author)], 'demote'
+                  );
+                  if (violatorDemote.ok) database.resetKickAttempts(id, jid, author);
                 }
 
-                // Log the protection event
+                // Log what WhatsApp actually accepted; do not claim a restore
+                // or demotion merely because the API call resolved.
                 database.logProtection({
                   action: 'kick',
                   target: jid,
                   triggeredBy: author,
                   group: id,
-                  result: offered ? 'readd-offered' : 'readd-offer-failed',
+                  result: strike >= 4
+                    ? (violatorDemote.ok ? 'readded-and-violator-demoted' : readd.ok ? 'readded-demote-failed' : 'readd-and-demote-failed')
+                    : (readd.ok ? `readded-warning-${strike}` : `readd-failed-warning-${strike}`),
                 });
 
-                // DM the owner — name the group and the admin who kicked
-                // (author is known from the event; resolve LID → PN for a
-                // readable @mention)
+                const warningText = strike >= 4
+                  ? (violatorDemote.ok
+                    ? `🚨 *YOU'VE BEEN DEMOTED*\n\nYou repeatedly kicked a protected KAMI admin after three private warnings. You're no longer a group admin.`
+                    : `🚨 *FINAL WARNING*\n\nYou repeatedly kicked a protected KAMI admin after three private warnings. I couldn't demote you — check that the bot is a group admin.`)
+                  : `⚠️ *WARNING ${strike}/3 — DO NOT KICK PROTECTED ADMINS*\n\nYou removed a member promoted by the owner. The bot has ${readd.ok ? 'added them back' : 'tried to add them back but WhatsApp refused'}; protection remains active.\n\n${strike < 3 ? `This is warning ${strike} of 3. Another attempt will earn another warning; a further attempt after all three warnings will trigger demotion.` : `This is your third warning. One more attempt will trigger demotion.`}`;
+                try {
+                  await sock.sendMessage(author, { text: warningText });
+                } catch (e) {
+                  console.error('[MEMBER PROTECTION] violator warning DM failed:', e.message);
+                }
+
+                if (!readd.ok) {
+                  // Keep a fallback for privacy-restricted adds; the member
+                  // can accept the invite flow, while the owner is alerted.
+                  try { await protectionDm.offerReadd(sock, id, jid, author); } catch (e) {
+                    console.error('[MEMBER PROTECTION] re-add fallback failed:', e.message);
+                  }
+                } else {
+                  try {
+                    await sock.sendMessage(jid, {
+                      text: `🛡️ *YOU'RE BACK*\n\nYou were removed from the group, but KAMI-Bot automatically added you back. Your admin protection is still active.`,
+                    });
+                  } catch (e) {}
+                }
+
+                try {
+                  await sock.sendMessage(id, {
+                    text: strike >= 4
+                      ? (violatorDemote.ok
+                        ? `🛡️ *PROTECTED ADMIN RESTORED*\n\n${mention(author)} was demoted after four attempts to remove ${mention(jid)}.\n${readd.ok ? 'The protected admin is back in the group.' : 'I could not add the protected admin back automatically.'}`
+                        : `🛡️ *PROTECTION ALERT*\n\n${mention(author)} tried to remove protected admin ${mention(jid)} again.\n${readd.ok ? 'The protected admin is back.' : 'I could not add them back automatically.'}\nI could not demote the perpetrator — check that I am an admin.`)
+                      : `🛡️ *PROTECTED ADMIN RESTORED*\n\n${mention(jid)} was removed by ${mention(author)}.\n${readd.ok ? 'I added them back.' : 'I could not add them back automatically.'}\nPrivate warning ${Math.min(strike, 3)}/3 sent to the perpetrator.`,
+                    mentions: [jid, author],
+                  });
+                } catch (e) {}
+
                 let kickGname = '';
                 try { kickGname = await protectionDm.groupName(sock, id); } catch (e) {}
                 let authorJid = author;
@@ -2176,20 +2240,14 @@ const handleGroupUpdate = async (sock, update) => {
                   const { normalizeJidWithLid } = require('./utils/jidHelper');
                   authorJid = normalizeJidWithLid(author) || author;
                 } catch (e) {}
-                const authorNum = authorJid.split(':')[0].split('@')[0];
-
-                // ownerDmTargets() — config.ownerNumber is LOCAL form
-                // ('0840820712'), so the old `${ownerNum}@s.whatsapp.net`
-                // build produced an invalid jid and this notice never arrived.
                 for (const ownerJid of ownerDmTargets()) {
                   try {
                     await sock.sendMessage(ownerJid, {
                       text:
-                        `🛡️ *PROTECTION* 💀\n\n` +
-                        `@${memberNum} got kicked out of *${kickGname || 'the group'}* by @${authorNum}\n\n` +
-                        (offered
-                          ? `Sent them a bring-me-back offer, ${voice.tag('neutral')}\nTheir call — protection stays armed either way`
-                          : `Couldn't DM them the offer (blocked or privacy settings)\nProtection stays armed`),
+                        `🛡️ *PROTECTION*\n\n` +
+                        `${mention(authorJid)} removed protected admin ${mention(jid)} from *${kickGname || 'the group'}*.\n` +
+                        `${readd.ok ? 'Bot re-added them.' : 'Automatic re-add failed; sent the member a fallback offer.'}\n` +
+                        `${strike <= 3 ? `Private warning ${strike}/3 sent.` : violatorDemote.ok ? 'Perpetrator demoted after three warnings.' : 'Demotion failed; check bot admin status.'}`,
                       mentions: [jid, authorJid],
                     });
                   } catch (e) {}

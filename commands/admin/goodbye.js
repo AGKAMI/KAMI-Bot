@@ -26,7 +26,7 @@ module.exports = {
         const groupSettings = db.getGroupSettings(groupId);
         const isOn = groupSettings.goodbye;
         const status = isOn ? '✅ Enabled' : '❌ Disabled';
-        const statusText = `👋 GOODBYE MESSAGES\n\n*Status*: ${status}\n*Message*: ${groupSettings.goodbyeMessage}\n\n📱 *Usage*: ${config.prefix || '.'}goodbye on/off\n💡 *Customize*: ${config.prefix || '.'}setgoodbye <message>`;
+        const statusText = `👋 GOODBYE MESSAGES\n\n*Status:* ${status}\n*Message*: ${groupSettings.goodbyeMessage}\n\n📱 *Usage:* ${config.prefix || '.'}goodbye on/off\n💡 *Customize*: ${config.prefix || '.'}setgoodbye <message>`;
         return sendButtons(sock, groupId, {
           text: statusText,
           footer: 'Goodbye Settings',
@@ -41,14 +41,14 @@ module.exports = {
       db.updateGroupSettings(groupId, { goodbye: enable });
       
       await sock.sendMessage(groupId, {
-        text: `✅ SUCCESS\n\nGoodbye messages ${enable ? 'enabled' : 'disabled'}${enable ? '\n\nMembers who leave get a goodbye now' : ''}`
+        text: `✅ *SUCCESS*\n\nGoodbye messages ${enable ? 'enabled' : 'disabled'}${enable ? '\n\nMembers who leave get a goodbye now' : ''}`
       }, { quoted: msg });
       
     } catch (error) {
       console.error('Goodbye Error:', error);
       extra.fail();
       await sock.sendMessage(msg.key.remoteJid, {
-        text: `❌ ERROR\n\nSomething went wrong — try again`
+        text: `❌ *ERROR*\n\nSomething went wrong — try again`
       }, { quoted: msg });
     }
   }

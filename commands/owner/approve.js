@@ -43,7 +43,7 @@ module.exports = {
 
     try {
       const digits = parseNumber(number);
-      if (!digits) { extra.fail(); return extra.reply(`❌ ERROR\n\n_Invalid number_`); }
+      if (!digits) { extra.fail(); return extra.reply(`❌ *ERROR*\n\n_Invalid number_`); }
       const targetJid = digits + '@s.whatsapp.net';
 
       // Add to approved list — canonical digits (database canonicalizes too)
@@ -122,7 +122,7 @@ module.exports = {
     } catch (error) {
       extra.fail();
       console.error('[APPROVE] error:', error);
-      await extra.reply(`❌ ERROR\n\n${voice.openErr()} — couldn't approve that number`);
+      await extra.reply(`❌ *ERROR*\n\n${voice.openErr()} — couldn't approve that number`);
     }
   },
 };

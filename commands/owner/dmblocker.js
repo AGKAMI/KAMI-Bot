@@ -90,7 +90,7 @@ module.exports = {
         if (!digits) {
           extra.fail();
           return await sock.sendMessage(chatId, {
-            text: `❌ ERROR\n\n_Invalid number_`
+            text: `❌ *ERROR*\n\n_Invalid number_`
           }, { quoted: msg });
         }
         const targetJid = digits + '@s.whatsapp.net';
@@ -174,7 +174,7 @@ module.exports = {
         if (!digits) {
           extra.fail();
           return await sock.sendMessage(chatId, {
-            text: `❌ ERROR\n\n_Invalid number_`
+            text: `❌ *ERROR*\n\n_Invalid number_`
           }, { quoted: msg });
         }
         const removed = database.removeApprovedNumber(digits);
@@ -198,7 +198,7 @@ module.exports = {
 
       extra.fail();
       return await sock.sendMessage(chatId, {
-        text: `❌ ERROR\n\n_Invalid option_\n\n` +
+        text: `❌ *ERROR*\n\n_Invalid option_\n\n` +
              `*Usage:*\n` +
              `  ${prefix}dmblocker on/off/status\n` +
              `  ${prefix}dmblocker approve <number>\n` +

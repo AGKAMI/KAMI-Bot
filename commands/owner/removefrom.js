@@ -114,7 +114,7 @@ module.exports = {
         target = phoneToJid(fullPhone);
         if (!target) {
           extra.fail();
-          return extra.reply(`❌ ERROR\n\nThat phone number looks off: ${fullPhone}`);
+          return extra.reply(`❌ *ERROR*\n\nThat phone number looks off: ${fullPhone}`);
         }
         args = args.slice(specIdx);
         specArgs = specArgs.slice(specIdx);
@@ -123,7 +123,7 @@ module.exports = {
       if (!target) {
         extra.fail();
         return extra.reply(
-          `❌ ERROR\n\nGive a number, mention someone, or reply to a message\n\n` +
+          `❌ *ERROR*\n\nGive a number, mention someone, or reply to a message\n\n` +
           `Usage:\n` +
           `\`${prefix}removefrom <number> <group>\`\n` +
           `\`${prefix}removefrom SSRS\` (while replying to a message)\n\n` +
@@ -140,7 +140,7 @@ module.exports = {
           .join('\n');
         extra.fail();
         return extra.reply(
-          `❌ ERROR\n\nMore than one group matches "${groupSpec}":\n\n${list}\n\n` +
+          `❌ *ERROR*\n\nMore than one group matches "${groupSpec}":\n\n${list}\n\n` +
           `Be more specific`
         );
       }
@@ -148,7 +148,7 @@ module.exports = {
       if (!resolved || !resolved.jid) {
         extra.fail();
         return extra.reply(
-          `❌ ERROR\n\nUnknown group: ${groupSpec || '(none given)'}\n\n` +
+          `❌ *ERROR*\n\nUnknown group: ${groupSpec || '(none given)'}\n\n` +
           `Groups:\n${groupList()}`
         );
       }
@@ -170,7 +170,7 @@ module.exports = {
       if (!inGroup) {
         extra.fail();
         return extra.reply(
-          `❌ ERROR\n\n${mention(target)} isn't in ${groupName}`
+          `❌ *ERROR*\n\n${mention(target)} isn't in ${groupName}`
         );
       }
 
@@ -202,7 +202,7 @@ module.exports = {
         console.error('[REMOVEFROM] WhatsApp remove failed:', reason);
         extra.fail();
         return extra.reply(
-          `❌ ERROR\n\nCouldn't pull them out of ${groupName}\n\n` +
+          `❌ *ERROR*\n\nCouldn't pull them out of ${groupName}\n\n` +
           `Make sure I'm admin there\n\n` +
           `_${reason}_`
         );
@@ -215,7 +215,7 @@ module.exports = {
 
       await sock.sendMessage(extra.from, {
         text:
-          `✅ SUCCESS\n\n➖ REMOVED FROM ${groupName.toUpperCase()}\n\n` +
+          `✅ *SUCCESS*\n\n➖ REMOVED FROM ${groupName.toUpperCase()}\n\n` +
           `${mention(target)} is out of ${groupName} now\n\n` +
           `_${voice.react('ok')}_`,
         mentions: [target],
@@ -224,7 +224,7 @@ module.exports = {
     } catch (error) {
       console.error('RemoveFrom error:', error);
       extra.fail();
-      await extra.reply(`❌ ERROR\n\n${voice.openErr()} — couldn't get them out, shame`);
+      await extra.reply(`❌ *ERROR*\n\n${voice.openErr()} — couldn't get them out, shame`);
     }
   },
 };

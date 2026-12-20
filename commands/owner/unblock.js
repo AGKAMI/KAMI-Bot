@@ -38,7 +38,7 @@ module.exports = {
           target = parsePhoneNumber(rawArg);
           if (!target) {
             extra.fail();
-            return extra.reply(`❌ ERROR\n\n_Invalid number_`);
+            return extra.reply(`❌ *ERROR*\n\n_Invalid number_`);
           }
         } else {
           // Tag or reply
@@ -51,7 +51,7 @@ module.exports = {
             target = ctx.participant;
           } else {
             extra.fail();
-            return extra.reply(`❌ ERROR\n\n_Tag, reply, or drop a number_\n\n_Examples:_\n${config.prefix || '.'}unblock 27833882383\n${config.prefix || '.'}unblock 083 388 2383\n${config.prefix || '.'}unblock me`);
+            return extra.reply(`❌ *ERROR*\n\n_Tag, reply, or drop a number_\n\n_Examples:_\n${config.prefix || '.'}unblock 27833882383\n${config.prefix || '.'}unblock 083 388 2383\n${config.prefix || '.'}unblock me`);
           }
         }
       }
@@ -95,7 +95,7 @@ module.exports = {
             extra.fail();
             return sock.sendMessage(extra.from, {
               text:
-                `❌ ERROR\n\n` +
+                `❌ *ERROR*\n\n` +
                 `WhatsApp took the unlock but ${mention(shown)} is *still on the block list*\n\n` +
                 `_Try again in a moment, ${voice.tag('err')}_`,
               mentions: [shown],

@@ -25,7 +25,7 @@ module.exports = {
 
     if (!isGroup) {
       extra.fail();
-      return extra.reply(`❌ ERROR\n\nGroups only, this one`);
+      return extra.reply(`❌ *ERROR*\n\nGroups only, this one`);
     }
 
     // Check config.crewTeams for team JIDs
@@ -45,7 +45,7 @@ module.exports = {
     }
     if (!teamKey) {
       extra.fail();
-      return extra.reply(`❌ ERROR\n\nThis group isn't a crew team, shame`);
+      return extra.reply(`❌ *ERROR*\n\nThis group isn't a crew team, shame`);
     }
 
     const allActivity = database.getGroupMemberActivity(from);

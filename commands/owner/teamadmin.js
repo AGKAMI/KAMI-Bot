@@ -74,7 +74,7 @@ module.exports = {
         if (!target) {
           extra.fail();
           return sock.sendMessage(msg.key.remoteJid, {
-            text: `❌ ERROR\n\n_Usage: ${prefix}teamadmin ${sub} <number|@mention>_`
+            text: `❌ *ERROR*\n\n_Usage: ${prefix}teamadmin ${sub} <number|@mention>_`
           }, { quoted: msg });
         }
 

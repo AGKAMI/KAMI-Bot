@@ -99,7 +99,7 @@ module.exports = {
       if (parts.length < 3) {
         extra.fail();
         return extra.reply(
-          `❌ ERROR\n\nI need a question and at least 2 options\n\n` +
+          `❌ *ERROR*\n\nI need a question and at least 2 options\n\n` +
           `Usage:\n\`${prefix}poll Pizza night? | Yes | No | Maybe\``
         );
       }
@@ -108,7 +108,7 @@ module.exports = {
       const options = parts.slice(1, MAX_OPTIONS + 1);
       if (parts.length - 1 > MAX_OPTIONS) {
         extra.fail();
-        return extra.reply(`❌ ERROR\n\nMax ${MAX_OPTIONS} options`);
+        return extra.reply(`❌ *ERROR*\n\nMax ${MAX_OPTIONS} options`);
       }
 
       const pollId = Date.now().toString(36);
@@ -150,7 +150,7 @@ module.exports = {
     } catch (error) {
       console.error('Poll error:', error);
       extra.fail();
-      await extra.reply(`❌ ERROR\n\n${voice.openErr()} — try again`);
+      await extra.reply(`❌ *ERROR*\n\n${voice.openErr()} — try again`);
     }
   },
 };
