@@ -385,49 +385,35 @@ const createSuppressedLogger = (level = 'silent') => {
 // Session reconnect retry counter — module-level so it persists across startBot() reconnects
 let sessionRetryCount = 0;
 
-// Reconnect budget — the bot retries at most MAX_RECONNECT_RETRIES times
-// per outage, then stops and emails the owner that it's down. Without a
-// cap, a persistent refusal (405, IP block, dead session) hammers WhatsApp
-// forever and makes the account/IP look more abusive. A successful 'open'
-// resets the budget. Override via MAX_RECONNECT_RETRIES env (default 5).
-const MAX_RECONNECT_RETRIES = Math.max(1, parseInt(process.env.MAX_RECONNECT_RETRIES || '5', 10) || 5);
+// ── Hard cap on consecutive reconnect attempts ─────────────────────────────
+// Every scheduleReconnect() call is ONE attempt, whatever its cause (close,
+// watchdog, startBot throwing). After MAX_RECONNECT_ATTEMPTS failures in a
+// row with no successful `open`, the bot STOPS retrying and emails the owner
+// instead of looping forever. MAX_RECONNECT_ATTEMPTS is hard-capped at five.
+// Reset the counter after a successful `open`.
+const MAX_RECONNECT_ATTEMPTS = Math.min(
+  5,
+  Math.max(1, parseInt(process.env.MAX_RECONNECT_ATTEMPTS || process.env.MAX_RECONNECT_RETRIES || '5', 10) || 5),
+);
+const MAX_RECONNECT_RETRIES = MAX_RECONNECT_ATTEMPTS;
 let reconnectAttempts = 0;
-let alertSentForOutage = false;
-let lastDisconnectInfo = { statusCode: null, errorMessage: 'unknown' };
-
-async function sendDownAlertOnce(tag) {
-  if (alertSentForOutage) return;
-  alertSentForOutage = true;
-  try {
-    const { sendDownAlert } = require('./utils/alertEmail');
-    await sendDownAlert({
-      attempts: reconnectAttempts,
-      statusCode: lastDisconnectInfo.statusCode,
-      errorMessage: lastDisconnectInfo.errorMessage,
-      tag,
-    });
-  } catch (e) {
-    console.error('[ALERT] sendDownAlert threw:', e.message);
-  }
-}
+let gaveUpLogged = false;
 
 // Single pending reconnect shared by ALL paths (close handler, watchdog, conflict retry)
 // so we never spawn two sockets for the same account (second socket → 440 conflict).
 let reconnectTimer = null;
+// Remembered so the give-up alert can say WHAT failed, not just that it did.
+let lastCloseInfo = { error: 'unknown', tag: 'unknown' };
+
 function scheduleReconnect(delay, tag) {
   if (reconnectTimer) return;
-  // Budget check — refuse to queue attempt N+1 once the budget is spent.
-  // The caller (close handler / watchdog) already logged the failure; here
-  // we stop the loop and alert instead of retrying forever.
-  if (reconnectAttempts >= MAX_RECONNECT_RETRIES) {
-    console.error(
-      `[${tag}] reconnect budget exhausted (${reconnectAttempts}/${MAX_RECONNECT_RETRIES}) — bot staying DOWN, alerting owner`
-    );
-    logConnEvent({ event: 'reconnect-budget-exhausted', attempts: reconnectAttempts, tag });
-    sendDownAlertOnce(tag);
+
+  if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+    giveUpRetrying(tag);
     return;
   }
   reconnectAttempts++;
+  gaveUpLogged = false;
   reconnectTimer = setTimeout(async () => {
     reconnectTimer = null;
     try {
@@ -437,10 +423,70 @@ function scheduleReconnect(delay, tag) {
       // etc.) — no connection.update will ever fire, so nothing else retries and
       // the process sits as a zombie. Re-arm with capped backoff (still budgeted).
       console.error(`[${tag}] reconnect failed:`, e.message);
-      lastDisconnectInfo = { statusCode: lastDisconnectInfo.statusCode, errorMessage: e.message };
+      lastCloseInfo = { error: e.message, tag };
       scheduleReconnect(Math.min(delay * 2, 5 * 60 * 1000), tag);
     }
   }, delay);
+}
+
+// Stop trying and tell a human. Log loudly and send configured email/webhook
+// alerts — this is the "your bot is down" signal, so it must not be
+// quiet or depend on a 100-line console buffer that rotates within minutes.
+async function giveUpRetrying(tag) {
+  if (gaveUpLogged) return;
+  gaveUpLogged = true;
+  const attemptNo = reconnectAttempts;
+  console.log('\n' + '='.repeat(60));
+  console.log('⛔ KAMI BOT IS DOWN — GAVE UP AFTER ' + attemptNo + ' RECONNECT ATTEMPTS');
+  console.log('   Last error  : ' + lastCloseInfo.error);
+  console.log('   Failure kind: ' + (tag || lastCloseInfo.tag));
+  console.log('   The bot will NOT retry again on its own.');
+  console.log('   Check the server / restart it from the bot-hosting panel.');
+  if (!require('./utils/alertMail').isConfigured()) {
+    console.log('   (No email alert: set ALERT_EMAIL_TO and RESEND_API_KEY, or SMTP_HOST / SMTP_USER / SMTP_PASS)');
+  }
+  console.log('='.repeat(60) + '\n');
+
+  try {
+    logConnEvent({
+      event: 'gave-up',
+      attempts: attemptNo,
+      message: lastCloseInfo.error,
+      tag: tag || lastCloseInfo.tag,
+    });
+  } catch (e) { /* logging must never break the alert */ }
+
+  // Two independent notification paths. Email needs a verified domain (and
+  // SMTP is blocked on this host), the webhook needs neither — so the webhook
+  // is the one that actually reaches a phone. They run in sequence, not in
+  // competition: a failure in one must not suppress the other.
+  const mail = require('./utils/alertMail');
+  const hook = require('./utils/alertWebhook');
+  const detail = {
+    attempts: attemptNo,
+    lastError: lastCloseInfo.error,
+    lastTag: tag || lastCloseInfo.tag,
+    when: new Date().toISOString(),
+  };
+
+  if (mail.isConfigured()) {
+    const result = await mail.sendAlert(
+      'KAMI Bot is DOWN — needs checking on the server',
+      mail.downBody(detail)
+    );
+    if (result.sent) console.log(`📧 Down alert emailed to ${process.env.ALERT_EMAIL_TO} (via ${result.via || 'smtp'})`);
+    else console.log('📧 Down alert NOT emailed — ' + (result.reason || 'unknown reason'));
+  }
+
+  if (hook.isConfigured()) {
+    const result = await hook.sendWebhook(hook.downBody(detail));
+    if (result.sent) console.log('🔔 Down alert pushed to the webhook');
+    else console.log('🔔 Down alert NOT pushed — ' + (result.reason || 'unknown reason'));
+  }
+
+  if (!mail.isConfigured() && !hook.isConfigured()) {
+    console.log('   (No notification configured: see ALERT_WEBHOOK_URL / RESEND_API_KEY / SMTP_*)');
+  }
 }
 
 // Persistent connection-event log — the panel console buffer is tiny (~100 lines),
@@ -792,7 +838,7 @@ async function startBot() {
       lastActivity = Date.now(); // Reset on open
       sessionRetryCount = 0; // Successful connect clears accumulated session-retry count
       reconnectAttempts = 0; // Successful connect restores the reconnect budget
-      alertSentForOutage = false; // Next outage may alert again
+      gaveUpLogged = false; // Next outage may alert again
       logConnEvent({ event: 'open' });
     } else if (connection === 'close') {
       clearInterval(watchdogInterval);
@@ -832,7 +878,19 @@ async function startBot() {
     if (connection === 'close') {
       const statusCode = lastDisconnect?.error?.output?.statusCode;
       const errorMessage = lastDisconnect?.error?.message || 'Unknown error';
-      lastDisconnectInfo = { statusCode: statusCode ?? null, errorMessage };
+      // Remember the real reason for the give-up alert. Without this the
+      // alert said "Last error: unknown / Failure kind: RECONNECT", which
+      // tells the owner nothing about why the bot died — the one thing a
+      // 3am notification exists to convey.
+      const reasonData = lastDisconnect?.error?.data
+        ? ` ${JSON.stringify(lastDisconnect.error.data)}`
+        : '';
+      lastCloseInfo = {
+        error: statusCode
+          ? `${errorMessage} (status ${statusCode})${reasonData}`
+          : `${errorMessage} (no status code)${reasonData}`,
+        tag: statusCode ? `close-${statusCode}` : 'close-no-status',
+      };
       logConnEvent({ event: 'close', statusCode: statusCode ?? null, message: errorMessage });
 
       // 401 = loggedOut (session genuinely dead — the ONLY case allowed to delete it),
@@ -857,7 +915,7 @@ async function startBot() {
           // looping forever (scheduleReconnect enforces the same cap).
           console.log(`\n⚠️ Session issue persisted after ${MAX_RECONNECT_RETRIES} retries — keeping session, NOT clearing. Bot staying DOWN.`);
           logConnEvent({ event: 'session-retry-exhausted-kept', afterRetries: sessionRetryCount });
-          sendDownAlertOnce('CONFLICT');
+          await giveUpRetrying(lastCloseInfo.tag || 'CONFLICT');
           return;
         }
 
@@ -866,7 +924,7 @@ async function startBot() {
           // Stop and alert rather than resetting the counter and looping.
           console.log(`⚠️ Repeated connection conflicts (${MAX_RECONNECT_RETRIES} retries) — session kept, bot staying DOWN.`);
           logConnEvent({ event: 'conflict-retries-exhausted' });
-          sendDownAlertOnce('CONFLICT');
+          await giveUpRetrying(lastCloseInfo.tag || 'CONFLICT');
           return;
         }
 
@@ -895,8 +953,11 @@ async function startBot() {
     } else if (connection === 'open') {
       try {
       setSockRef(sock);
-      reconnectAttempts = 0; // Connected — restore the reconnect budget
-      alertSentForOutage = false;
+      // A working connection clears every backoff — the failure classes
+      // are only persistent when the problem is persistent.
+      sessionRetryCount = 0;
+      reconnectAttempts = 0;
+      gaveUpLogged = false;
       console.log('\n');
       console.log('╔════════════════════════════════════╗');
       console.log('║      💀 KAMI BOT CONNECTED 💀      ║');

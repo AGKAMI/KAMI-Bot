@@ -1670,6 +1670,16 @@ const handleMessage = async (sock, msg) => {
     }
     } // end: if (!extra.isOwner)
 
+    // ── Command banner — branded image header before every command,
+    //    like the Telegram bot. Fire-and-forget: a banner failure never
+    //    delays or breaks the command. Gated by config.bannerMode.
+    //    Commands that already send their own image (e.g. .menu) are
+    //    skipped to avoid a duplicate banner. ──
+    if (config.bannerMode && commandName !== 'menu') {
+      const { sendBanner } = require('./utils/banners');
+      sendBanner(sock, from, msg, commandName).catch(() => {});
+    }
+
     // Auto-typing (fire-and-forget — don't block command execution)
     // Runs for everyone including owner
     if (config.autoTyping) {

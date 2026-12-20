@@ -1,79 +1,97 @@
 /**
- * Ping Email Command - Send an email ping test (Owner Only)
+ * Ping Email Command — send a test email through the configured SMTP
+ * Usage: .pingemail
+ *
+ * Owner-only, and on purpose: this is the manual test for the same
+ * alertMail module the reconnect give-up path uses, so "does the bot's
+ * email still work?" has a command instead of waiting for an outage.
+ *
+ * It deliberately goes through utils/alertMail.sendAlert() rather than
+ * building its own nodemailer transport — that module already owns the
+ * connection/greeting/socket timeouts, the "not configured" check, and
+ * the never-throws contract. A bespoke transport here would be a second
+ * copy of that logic with no timeout, which hangs the command and
+ * freezes the reactions on the generating stage.
  */
 
-const { bold, italic, pick, SLANG, voice } = require('../../utils/format');
 const config = require('../../config');
+const { voice } = require('../../utils/format');
+const { sendAlert, isConfigured } = require('../../utils/alertMail');
 
 module.exports = {
   name: 'pingemail',
   reactions: { received: '📧', done: '✉️' },
   aliases: ['emailping', 'testemail'],
   category: 'owner',
-  description: 'Send an email ping test to the configured owner email (Owner Only)',
+  description: 'Send a test email to the configured alert address (owner only)',
   usage: '.pingemail',
   ownerOnly: true,
 
   async execute(sock, msg, args, extra) {
+    let sent = null;
     try {
-      const to = process.env.ALERT_EMAIL_TO;
-      const when = new Date().toISOString();
-      const lines = [
-        'KAMI Bot Email Ping Test (Command: .pingemail)',
-        '',
-        `Time: ${when}`,
-        `Sender: ${config.ownerName || 'AG KAMI'} (via KAMI Bot)`,
-        `Test message: The ping email command was triggered successfully from WhatsApp.`,
-        '',
-        '— KAMI Bot testing system',
-      ];
-      const text = lines.join('\n');
-
-      if (!process.env.ALERT_EMAIL_TO || !process.env.SMTP_HOST) {
-        console.error(`[PING EMAIL CMD] Email not configured (need ALERT_EMAIL_TO + SMTP_HOST)`);
-        await extra.reply(
-          `❌ *ERROR*\n\n` +
-          `Email configuration missing (ALERT_EMAIL_TO or SMTP_HOST).\n\n` +
-          `> 💡 *Try:* Configure the email environment variables in the panel.\n` +
-          `> *Example:* ALERT_EMAIL_TO=your@email.com, SMTP_HOST=smtp.gmail.com`
+      if (!isConfigured()) {
+        extra.fail();
+        return extra.reply(
+          `❌ ERROR\n\n` +
+          `${voice.openErr()} — email isn't set up yet\n\n` +
+          `Add these to the server environment or the .env file:\n` +
+          `• ALERT_EMAIL_TO\n` +
+          `• RESEND_API_KEY\n\n` +
+          `Or use SMTP instead:\n` +
+          `• SMTP_HOST\n` +
+          `• SMTP_PORT\n` +
+          `• SMTP_USER\n` +
+          `• SMTP_PASS`
         );
-        return;
       }
 
-      const nm = require('nodemailer');
-      const port = parseInt(process.env.SMTP_PORT || '587', 10);
-      const transport = nm.createTransport({
-        host: process.env.SMTP_HOST,
-        port,
-        secure: port === 465,
-        auth: process.env.SMTP_USER
-          ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
-          : undefined,
-      });
+      const to = process.env.ALERT_EMAIL_TO;
+      sent = await extra.reply(`📧 *SENDING EMAIL TEST...*`);
 
-      await transport.sendMail({
-        from: process.env.ALERT_EMAIL_FROM || process.env.SMTP_USER || 'kami-bot@localhost',
-        to,
-        subject: 'KAMI Bot Email Ping Test (Command) — Success',
-        text,
-      });
-
-      await extra.reply(
-        `✉️ *SUCCESS*\n\n` +
-        `Ping email sent successfully to ${to}!\n\n` +
-        `> 💡 *Try:* Check your inbox for the subject "KAMI Bot Email Ping Test (Command) — Success"\n` +
-        `> *Example:* If you don't see it, check spam or SMTP logs.`
+      const result = await sendAlert(
+        `KAMI Bot — email test (${config.prefix || '.'}pingemail)`,
+        [
+          'This is a test from the .pingemail command.',
+          '',
+          'If this reached you, the down-alert email will too — the bot',
+          'uses the same SMTP settings when it gives up reconnecting.',
+          '',
+          `Sent at: ${new Date().toISOString()}`,
+        ].join('\n')
       );
 
+      if (!result.sent) {
+        // The real reason is SMTP noise ("ECONNREFUSED 64.233.184.108:465")
+        // — meaningless in a WhatsApp reply and exactly the class of leak
+        // this codebase removed. It goes to the panel log instead.
+        console.error('[PINGEMAIL] send failed:', result.reason);
+        extra.fail();
+        return extra.edit(sent.key,
+          `❌ ERROR\n\n` +
+          `${voice.openErr()} — the email wouldn't go through\n\n` +
+          `Check the SMTP settings on the server.\n` +
+          `The reason is in the bot's console log.`
+        );
+      }
+
+      await extra.edit(sent.key,
+        `✅ SUCCESS\n\n` +
+        `📧 *EMAIL SENT*\n\n` +
+        `*To:* ${to}\n` +
+        `*Via:* ${result.via === 'resend-api' ? 'HTTPS API (Resend)' : `SMTP port ${result.port}`}\n` +
+        `*Subject:* KAMI Bot — email test\n` +
+        `*Sent:* ${new Date().toISOString()}\n\n` +
+        `_Check your inbox — and spam if it's not there_`
+      );
     } catch (error) {
-      console.error('[PING EMAIL CMD] Error:', error);
+      console.error('[PINGEMAIL] error:', error);
       extra.fail();
-      await extra.reply(
-        `❌ *ERROR*\n\n` +
-        `Failed to send ping email: ${error.message}\n\n` +
-        `> 💡 *Try:* Check SMTP credentials and server connectivity.\n` +
-        `> *Example:* Restart the bot after updating .env vars.`
-      );
+      const text =
+        `❌ ERROR\n\n` +
+        `${voice.openErr()} — something went wrong sending that email`;
+      if (sent && sent.key) await extra.edit(sent.key, text).catch(() => {});
+      else await extra.reply(text);
     }
   },
 };

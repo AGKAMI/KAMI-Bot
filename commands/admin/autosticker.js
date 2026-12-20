@@ -10,7 +10,7 @@ const { sendButtons, onButton } = require('../../utils/buttonHelper');
 module.exports = {
   name: 'autosticker',
   reactions: { received: '⚡', done: '✅' },
-  aliases: ['autos', 'asticker'],
+  aliases: ['autos'],
   category: 'admin',
   description: 'Turn auto-stickers on or off (images and videos become stickers by themselves)',
   usage: '.autosticker <on/off>',

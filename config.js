@@ -26,6 +26,7 @@ module.exports = {
     // Bot Behavior
     selfMode: false, // Private mode - only owner can use commands
     buttonMode: true, // Enable interactive quick-reply buttons (falls back to text when off)
+    bannerMode: true, // Send a branded image banner before every command (Telegram-style)
     autoRead: false,
     autoTyping: false,
     autoBio: false,
