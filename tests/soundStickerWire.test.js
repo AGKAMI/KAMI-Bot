@@ -67,7 +67,7 @@ function makeWriter() {
   return {
     _push(write, length, value) {
       const target = Buffer.alloc(length);
-      write(target, 0, value);
+      write(value, target, 0);
       chunks.push(target);
       return this;
     },
@@ -81,7 +81,7 @@ test('patched encoder appends the raw wrapper through protobufjs Writer._push', 
       const output = writer || makeWriter();
       if (message.context) {
         const bytes = Buffer.from([0x08, 0x01]);
-        output._push((target, offset, value) => target.set(value, offset), bytes.length, bytes);
+        output._push((value, target, offset) => target.set(value, offset), bytes.length, bytes);
       }
       return output;
     },
@@ -103,6 +103,58 @@ test('patched encoder appends the raw wrapper through protobufjs Writer._push', 
     assert.deepEqual(inner.map(field => field.number), [1, 26]);
   } finally {
     unregister();
+  }
+});
+
+test('sound sticker patch emits a valid envelope with the real Baileys protobuf Writer', () => {
+  const hash = Buffer.alloc(32, 7);
+  const stickerMessage = proto.Message.StickerMessage.fromObject({
+    fileSha256: hash,
+    mimetype: 'image/webp',
+    isAnimated: true,
+  });
+  const audioMessage = proto.Message.AudioMessage.fromObject({
+    url: 'https://media.example.invalid/audio',
+    mimetype: 'audio/ogg; codecs=opus',
+    fileSha256: hash,
+    fileEncSha256: hash,
+    mediaKey: hash,
+    fileLength: 123,
+    seconds: 5,
+    directPath: '/audio',
+    mediaKeyTimestamp: 1,
+  });
+  const originalEncode = proto.Message.encode;
+  const unregister = registerStickerAudio(stickerMessage, audioMessage);
+
+  try {
+    installSoundStickerEncoder(proto);
+    const encoded = proto.Message.encode({ stickerMessage }).finish();
+    const outer = fields(encoded);
+    assert.equal(outer[0].number, 134);
+    const wrapped = fields(outer[0].value);
+    assert.equal(wrapped[0].number, 1);
+    const inner = fields(wrapped[0].value);
+    const stickerField = inner.find(field => field.number === 26 && field.wire === 2);
+    assert.ok(stickerField);
+    const stickerFields = fields(stickerField.value);
+    assert.deepEqual(stickerFields.find(field => field.number === 13), {
+      number: 13,
+      wire: 0,
+      value: 1,
+    });
+    assert.deepEqual(stickerFields.find(field => field.number === 24), {
+      number: 24,
+      wire: 0,
+      value: 0,
+    });
+    const audioField = stickerFields.find(field => field.number === 26 && field.wire === 2);
+    assert.ok(audioField);
+    const audioFields = fields(audioField.value);
+    assert.equal(audioFields.find(field => field.number === 2).value.toString(), 'audio/ogg; codecs=opus');
+  } finally {
+    unregister();
+    proto.Message.encode = originalEncode;
   }
 });
 

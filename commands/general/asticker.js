@@ -125,6 +125,7 @@ module.exports = {
   category: 'general',
   description: 'Turn a replied-to video into a sound sticker',
   usage: '.asticker (reply to a video with audio)',
+  noBanner: true,
 
   async execute(sock, msg, args, extra) {
     const prefix = config.prefix || '.';

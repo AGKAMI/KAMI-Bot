@@ -1675,7 +1675,7 @@ const handleMessage = async (sock, msg) => {
     //    delays or breaks the command. Gated by config.bannerMode.
     //    Commands that already send their own image (e.g. .menu) are
     //    skipped to avoid a duplicate banner. ──
-    if (config.bannerMode && commandName !== 'menu') {
+    if (config.bannerMode && commandName !== 'menu' && !command.noBanner) {
       const { sendBanner } = require('./utils/banners');
       sendBanner(sock, from, msg, commandName).catch(() => {});
     }

@@ -53,7 +53,8 @@ function appendRaw(writer, bytes) {
     throw new Error('Baileys protobuf writer does not support raw message bytes');
   }
   const raw = Buffer.from(bytes);
-  writer._push((buffer, offset, value) => buffer.set(value, offset), raw.length, raw);
+  // protobufjs Writer operations receive (value, buffer, offset).
+  writer._push((value, buffer, offset) => buffer.set(value, offset), raw.length, raw);
   return writer;
 }
 
