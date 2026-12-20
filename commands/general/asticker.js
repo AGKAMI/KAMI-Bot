@@ -186,6 +186,9 @@ module.exports = {
       const stickerMessage = stickerMedia.stickerMessage;
       const audioMessage = audioMedia.audioMessage;
       if (!stickerMessage || !audioMessage) throw new Error('media_upload_failed');
+      // Uploading WebP does not make Baileys mark its StickerMessage animated;
+      // WhatsApp needs this flag alongside the embedded AudioMessage.
+      stickerMessage.isAnimated = true;
 
       unregister = registerStickerAudio(stickerMessage, audioMessage);
       const outgoing = generateWAMessageFromContent(
@@ -194,7 +197,7 @@ module.exports = {
         { userJid: sock.user?.id, quoted: msg },
       );
       await sock.relayMessage(extra.from, outgoing.message, { messageId: outgoing.key.id });
-      await extra.edit(progress.key, '✅ _sound sticker sent!_');
+      await extra.edit(progress.key, '✅ _sticker sent — tap the 🔊 icon to play audio_');
     } catch (error) {
       console.error('[ASTICKER] Failed to create sound sticker:', error);
       extra.fail();
