@@ -23,7 +23,12 @@ const {
   installSoundStickerEncoder,
   registerStickerAudio,
 } = require('../../utils/soundStickerWire');
-const { watermarkStickerBuffer } = require('../../utils/stickerWatermark');
+const {
+  watermarkStickerBuffer,
+  buildAnimatedVideoFilter,
+  createWatermarkOverlayBuffer,
+  withWatermarkMarker,
+} = require('../../utils/stickerWatermark');
 
 const execFileAsync = promisify(execFile);
 const MAX_SOURCE_BYTES = 50 * 1024 * 1024;
@@ -119,23 +124,39 @@ async function probeDurationSeconds(inputPath) {
   return seconds;
 }
 
-async function makeAnimatedWebp(inputPath, outputPath, maxDuration, runFfmpegImpl = runFfmpeg) {
+async function makeAnimatedWebp(
+  inputPath,
+  outputPath,
+  maxDuration,
+  runFfmpegImpl = runFfmpeg,
+  overlayPath = null,
+) {
   const encodeAt = async (duration, settings) => {
-    await runFfmpegImpl([
-      '-y', '-i', inputPath, '-t', String(duration),
-      '-an', '-vf',
-      `scale=512:512:force_original_aspect_ratio=decrease,fps=${settings.fps},pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000`,
+    const args = ['-y', '-i', inputPath];
+    if (overlayPath) args.push('-loop', '1', '-framerate', '30', '-i', overlayPath);
+    args.push('-t', String(duration), '-an');
+    if (overlayPath) {
+      args.push('-filter_complex', buildAnimatedVideoFilter(settings.fps), '-map', '[outv]');
+    } else {
+      args.push(
+        '-vf',
+        `scale=512:512:force_original_aspect_ratio=decrease,fps=${settings.fps},pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000`,
+      );
+    }
+    args.push(
       '-c:v', 'libwebp', '-preset', 'default', '-loop', '0', '-vsync', '0',
       '-pix_fmt', 'yuva420p', '-quality', String(settings.quality),
       '-compression_level', '6', outputPath,
-    ]);
+    );
+    await runFfmpegImpl(args);
     return fs.readFileSync(outputPath);
   };
 
   const packSticker = async encoded => {
     const image = new webp.Image();
     await image.load(encoded);
-    image.exif = makeStickerExif();
+    const metadata = makeStickerExif();
+    image.exif = overlayPath ? withWatermarkMarker(metadata) : metadata;
     return image.save(null);
   };
 
@@ -222,9 +243,10 @@ module.exports = {
     const inputPath = path.join(tempDir, `sound_sticker_${token}.video`);
     const webpPath = path.join(tempDir, `sound_sticker_${token}.webp`);
     const audioPath = path.join(tempDir, `sound_sticker_${token}.ogg`);
+    const overlayPath = path.join(tempDir, `sound_sticker_${token}_watermark.png`);
     let unregister = null;
     let progress = null;
-    const ownedTempFiles = [inputPath, webpPath, audioPath];
+    const ownedTempFiles = [inputPath, webpPath, audioPath, overlayPath];
     registerTempFiles(ownedTempFiles);
 
     try {
@@ -238,6 +260,7 @@ module.exports = {
       if (!source) throw new Error('video_download_failed');
       if (source.length > MAX_SOURCE_BYTES) throw new Error('source_over_limit');
       fs.writeFileSync(inputPath, source);
+      fs.writeFileSync(overlayPath, await createWatermarkOverlayBuffer());
 
       const requestedDuration = clipDurationSeconds(video.seconds) || await probeDurationSeconds(inputPath);
       const audioFitDuration = await findLargestFittingDuration(requestedDuration, async seconds => {
@@ -246,13 +269,15 @@ module.exports = {
       });
       if (!audioFitDuration) throw new Error('audio_over_limit');
 
+      await extra.edit(progress.key, '🔊 _rendering sticker with KAMI-Bot watermark..._');
       const { buffer: stickerBuffer, duration } = await makeAnimatedWebp(
         inputPath,
         webpPath,
         audioFitDuration,
+        runFfmpeg,
+        overlayPath,
       );
       const audioBuffer = await makeOpusAudio(inputPath, audioPath, duration);
-      await extra.edit(progress.key, '🔊 _adding KAMI-Bot watermark..._');
       const watermarkedStickerBuffer = await watermarkStickerBuffer(stickerBuffer, {
         maxBytes: MAX_STICKER_BYTES,
       });

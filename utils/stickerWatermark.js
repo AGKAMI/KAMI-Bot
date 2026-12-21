@@ -78,6 +78,16 @@ function buildOverlayFilter(fps) {
   return `${base}${input}[1:v]overlay=(W-w)/2:H-h-8:format=auto:shortest=1[outv]`;
 }
 
+function buildAnimatedVideoFilter(fps) {
+  return `[0:v]scale=512:512:force_original_aspect_ratio=decrease,fps=${fps},` +
+    'pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000[base];' +
+    '[base][1:v]overlay=(W-w)/2:H-h-8:format=auto:shortest=1[outv]';
+}
+
+async function createWatermarkOverlayBuffer() {
+  return sharp(WATERMARK_SVG).png().toBuffer();
+}
+
 function fillRect(canvas, width, height, x, y, rectWidth, rectHeight, color) {
   const left = Math.max(0, x);
   const top = Math.max(0, y);
@@ -121,9 +131,9 @@ async function watermarkAnimatedSticker(image, originalExif, maxBytes) {
     .png()
     .toBuffer();
   const overlayTop = Math.max(0, height - overlayHeight - Math.min(8, height - overlayHeight));
-  const background = Array.isArray(image.anim?.bgColor)
-    ? image.anim.bgColor
-    : [0, 0, 0, 0];
+  // Sticker canvases must stay transparent; carrying an animation's opaque
+  // background color into the reconstructed full-canvas frames creates bars.
+  const background = [0, 0, 0, 0];
 
   for (const settings of ENCODINGS) {
     const canvas = Buffer.alloc(width * height * 4);
@@ -300,6 +310,8 @@ module.exports = {
   hasWatermarkMarker,
   withWatermarkMarker,
   buildOverlayFilter,
+  buildAnimatedVideoFilter,
+  createWatermarkOverlayBuffer,
   DEFAULT_MAX_BYTES,
   _internals: { ENCODINGS, WATERMARK_SVG, WATERMARK_VERSION },
 };
