@@ -22,7 +22,6 @@ const {
 const execFileAsync = promisify(execFile);
 const MAX_SOURCE_BYTES = 50 * 1024 * 1024;
 const MAX_STICKER_BYTES = 900 * 1024;
-const MAX_CLIP_SECONDS = 15;
 const FFMPEG_TIMEOUT_MS = 60_000;
 const STICKER_ENCODINGS = [
   { fps: 15, quality: 60 },
@@ -34,10 +33,10 @@ const STICKER_ENCODINGS = [
 
 function clipDurationSeconds(sourceSeconds) {
   const duration = Number(sourceSeconds);
-  return Math.min(Number.isFinite(duration) && duration > 0 ? duration : MAX_CLIP_SECONDS, MAX_CLIP_SECONDS);
+  return Number.isFinite(duration) && duration > 0 ? duration : null;
 }
 
-async function findLargestFittingDuration(maxDuration, fits, iterations = 5) {
+async function findLargestFittingDuration(maxDuration, fits, iterations = 8) {
   if (await fits(maxDuration)) return maxDuration;
   const minimum = Math.min(0.5, maxDuration);
   if (maxDuration <= minimum || !(await fits(minimum))) return null;
@@ -95,6 +94,25 @@ async function runFfmpeg(args) {
   });
 }
 
+async function probeDurationSeconds(inputPath) {
+  let stderr = '';
+  try {
+    const result = await execFileAsync(ffmpegPath, ['-hide_banner', '-i', inputPath], {
+      timeout: FFMPEG_TIMEOUT_MS,
+      maxBuffer: 2 * 1024 * 1024,
+      windowsHide: true,
+    });
+    stderr = result.stderr || '';
+  } catch (error) {
+    stderr = error.stderr || '';
+  }
+  const match = stderr.match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
+  if (!match) throw new Error('video_duration_unavailable');
+  const seconds = Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]);
+  if (!Number.isFinite(seconds) || seconds <= 0) throw new Error('video_duration_unavailable');
+  return seconds;
+}
+
 async function makeAnimatedWebp(inputPath, outputPath, maxDuration, runFfmpegImpl = runFfmpeg) {
   const encodeAt = async (duration, settings) => {
     await runFfmpegImpl([
@@ -135,7 +153,7 @@ async function makeAnimatedWebp(inputPath, outputPath, maxDuration, runFfmpegImp
   throw new Error('sticker_over_limit');
 }
 
-async function makeOpusAudio(inputPath, outputPath, duration, runFfmpegImpl = runFfmpeg) {
+async function encodeOpusAudio(inputPath, outputPath, duration, runFfmpegImpl = runFfmpeg) {
   try {
     await runFfmpegImpl([
       '-y', '-i', inputPath,
@@ -153,7 +171,13 @@ async function makeOpusAudio(inputPath, outputPath, duration, runFfmpegImpl = ru
   }
 
   const audio = fs.readFileSync(outputPath);
-  if (!audio.length || audio.length > MAX_STICKER_BYTES) throw new Error('audio_over_limit');
+  if (!audio.length) throw new Error('audio_over_limit');
+  return audio;
+}
+
+async function makeOpusAudio(inputPath, outputPath, duration, runFfmpegImpl = runFfmpeg) {
+  const audio = await encodeOpusAudio(inputPath, outputPath, duration, runFfmpegImpl);
+  if (audio.length > MAX_STICKER_BYTES) throw new Error('audio_over_limit');
   return audio;
 }
 
@@ -162,8 +186,8 @@ module.exports = {
   aliases: ['as', 'soundsticker', 'audiosticker'],
   reactions: { received: '🔊', generating: '🪄', done: '🩵' },
   category: 'general',
-  description: 'Turn a replied-to video into a synchronized sound sticker up to 15 seconds long',
-  usage: '.asticker (reply to a video with audio; up to 15 seconds)',
+  description: 'Turn a replied-to video into a synchronized sound sticker, size-limited',
+  usage: '.asticker (reply to a video with audio)',
   noBanner: true,
 
   async execute(sock, msg, args, extra) {
@@ -207,11 +231,17 @@ module.exports = {
       if (source.length > MAX_SOURCE_BYTES) throw new Error('source_over_limit');
       fs.writeFileSync(inputPath, source);
 
-      const requestedDuration = clipDurationSeconds(video.seconds);
+      const requestedDuration = clipDurationSeconds(video.seconds) || await probeDurationSeconds(inputPath);
+      const audioFitDuration = await findLargestFittingDuration(requestedDuration, async seconds => {
+        const audio = await encodeOpusAudio(inputPath, audioPath, seconds);
+        return audio.length <= MAX_STICKER_BYTES;
+      });
+      if (!audioFitDuration) throw new Error('audio_over_limit');
+
       const { buffer: stickerBuffer, duration } = await makeAnimatedWebp(
         inputPath,
         webpPath,
-        requestedDuration,
+        audioFitDuration,
       );
       const audioBuffer = await makeOpusAudio(inputPath, audioPath, duration);
 
@@ -247,6 +277,8 @@ module.exports = {
       let explanation = `Couldn't make that sound sticker: ${error.message || 'unexpected processing error'}.`;
       if (error.message === 'video_has_no_audio') {
         explanation = 'That video has no audio track.';
+      } else if (error.message === 'video_duration_unavailable') {
+        explanation = 'Could not read the video duration; try a different video.';
       } else if (error.message === 'sticker_over_limit' || error.message === 'audio_over_limit') {
         explanation = 'The sticker or its audio is too large to send; use a shorter video.';
       } else if (error.message === 'source_over_limit') {
@@ -264,11 +296,13 @@ module.exports = {
   },
 
   _internals: {
-    MAX_CLIP_SECONDS,
+    MAX_STICKER_BYTES,
     STICKER_ENCODINGS,
     clipDurationSeconds,
     findLargestFittingDuration,
+    probeDurationSeconds,
     makeAnimatedWebp,
+    encodeOpusAudio,
     makeOpusAudio,
   },
 };
