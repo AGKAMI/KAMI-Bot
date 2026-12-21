@@ -19,9 +19,12 @@ const FFMPEG_TIMEOUT_MS = 60_000;
 // Keep retries bounded. The incoming animated WebP is already size-limited;
 // re-encoding it at a higher frame rate can balloon the output and waste minutes.
 const ENCODINGS = [
-  { fps: 6, quality: 40 },
-  { fps: 4, quality: 30 },
-  { fps: 3, quality: 22 },
+  // Prefer reducing image quality while preserving motion; only lower FPS when
+  // even a compact 6 FPS animation cannot fit the sticker size cap.
+  { fps: 6, quality: 24 },
+  { fps: 6, quality: 12 },
+  { fps: 4, quality: 10 },
+  { fps: 3, quality: 8 },
 ];
 const EXIF_HEADER = Buffer.from([
   0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00,
