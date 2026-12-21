@@ -13,7 +13,12 @@ const {
   downloadMediaMessage,
 } = require('@whiskeysockets/baileys');
 const config = require('../../config');
-const { getTempDir, deleteTempFile } = require('../../utils/tempManager');
+const {
+  getTempDir,
+  deleteTempFile,
+  registerTempFiles,
+  unregisterTempFiles,
+} = require('../../utils/tempManager');
 const {
   installSoundStickerEncoder,
   registerStickerAudio,
@@ -219,6 +224,8 @@ module.exports = {
     const audioPath = path.join(tempDir, `sound_sticker_${token}.ogg`);
     let unregister = null;
     let progress = null;
+    const ownedTempFiles = [inputPath, webpPath, audioPath];
+    registerTempFiles(ownedTempFiles);
 
     try {
       progress = await extra.reply(`🔊 _making your sound sticker..._`);
@@ -296,7 +303,8 @@ module.exports = {
       else await extra.reply(message);
     } finally {
       unregister?.();
-      for (const file of [inputPath, webpPath, audioPath]) deleteTempFile(file);
+      unregisterTempFiles(ownedTempFiles);
+      for (const file of ownedTempFiles) deleteTempFile(file);
     }
   },
 
