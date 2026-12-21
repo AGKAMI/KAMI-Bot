@@ -5,12 +5,12 @@ const os = require('node:os');
 const path = require('node:path');
 const { _internals } = require('../commands/general/asticker');
 
-test('sound sticker uses the source duration up to the 15-second ceiling', () => {
-  assert.equal(_internals.MAX_CLIP_SECONDS, 15);
+test('sound sticker duration follows the source without a fixed seconds ceiling', () => {
   assert.equal(_internals.clipDurationSeconds(4), 4);
   assert.equal(_internals.clipDurationSeconds(15), 15);
-  assert.equal(_internals.clipDurationSeconds(23), 15);
-  assert.equal(_internals.clipDurationSeconds(undefined), 15);
+  assert.equal(_internals.clipDurationSeconds(61), 61);
+  assert.equal(_internals.clipDurationSeconds(undefined), null);
+  assert.equal(_internals.clipDurationSeconds(0), null);
 });
 
 test('size fallback finds the longest duration that fits', async () => {
@@ -30,8 +30,17 @@ test('size fallback finds the longest duration that fits', async () => {
 });
 
 test('duration search keeps the requested duration when it already fits', async () => {
-  const duration = await _internals.findLargestFittingDuration(11, async () => true);
-  assert.equal(duration, 11);
+  const duration = await _internals.findLargestFittingDuration(61, async () => true);
+  assert.equal(duration, 61);
+});
+
+test('size-based duration search can exceed one minute when the encoded output fits', async () => {
+  const duration = await _internals.findLargestFittingDuration(
+    180,
+    async seconds => seconds * 4000 <= _internals.MAX_STICKER_BYTES,
+  );
+  assert.ok(duration > 60);
+  assert.ok(duration * 4000 <= _internals.MAX_STICKER_BYTES);
 });
 
 test('Opus encoding uses the selected synchronized clip duration', async () => {
