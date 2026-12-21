@@ -88,3 +88,55 @@ test('extractSlideshowImages: no images at all -> empty (regular video aweme)', 
   assert.deepEqual(extractSlideshowImages({}), []);
   assert.deepEqual(extractSlideshowImages({ video: { play_addr: { url_list: ['https://cdn.example/v.mp4'] } } }), []);
 });
+
+test('methodYtDlp: returns selected mp4 metadata with extractor headers', async () => {
+  const { methodYtDlp, YTDLP_TIMEOUT_MS } = _internals;
+  let call;
+  const result = await methodYtDlp('https://www.tiktok.com/@creator/video/7412345678901234567', async (...args) => {
+    call = args;
+    return { stdout: JSON.stringify({
+      title: 'Free test video',
+      url: 'https://v16m.tiktokcdn.com/video.mp4',
+      http_headers: { Referer: 'https://www.tiktok.com/' },
+    }) };
+  });
+
+  assert.equal(result.type, 'video');
+  assert.equal(result.videoUrl, 'https://v16m.tiktokcdn.com/video.mp4');
+  assert.equal(result.title, 'Free test video');
+  assert.deepEqual(result.videoHeaders, { Referer: 'https://www.tiktok.com/' });
+  assert.ok(call[1].includes('--dump-single-json'));
+  assert.equal(call[2].timeout, YTDLP_TIMEOUT_MS);
+});
+
+test('methodYtDlp: parses photo entries from its JSON playlist result', async () => {
+  const { methodYtDlp } = _internals;
+  const result = await methodYtDlp('https://www.tiktok.com/@creator/photo/7412345678901234567', async () => ({
+    stdout: JSON.stringify({
+      title: 'Photo post',
+      entries: [
+        { ext: 'jpg', url: 'https://cdn.example/1.jpg' },
+        { ext: 'webp', url: 'https://cdn.example/2.webp' },
+        { ext: 'mp4', url: 'https://cdn.example/video.mp4' },
+      ],
+    }),
+  }));
+
+  assert.deepEqual(result, {
+    type: 'slideshow',
+    images: ['https://cdn.example/1.jpg', 'https://cdn.example/2.webp'],
+    title: 'Photo post',
+  });
+});
+
+test('methodYtDlp: rejects empty or non-video metadata', async () => {
+  const { methodYtDlp } = _internals;
+  await assert.rejects(
+    methodYtDlp('https://www.tiktok.com/@creator/video/7412345678901234567', async () => ({ stdout: 'not json' })),
+    /yt-dlp: invalid metadata JSON/
+  );
+  await assert.rejects(
+    methodYtDlp('https://www.tiktok.com/@creator/video/7412345678901234567', async () => ({ stdout: JSON.stringify({ title: 'No formats' }) })),
+    /yt-dlp: no combined video URL/
+  );
+});
