@@ -18,6 +18,7 @@ const {
   installSoundStickerEncoder,
   registerStickerAudio,
 } = require('../../utils/soundStickerWire');
+const { watermarkStickerBuffer } = require('../../utils/stickerWatermark');
 
 const execFileAsync = promisify(execFile);
 const MAX_SOURCE_BYTES = 50 * 1024 * 1024;
@@ -244,11 +245,14 @@ module.exports = {
         audioFitDuration,
       );
       const audioBuffer = await makeOpusAudio(inputPath, audioPath, duration);
+      const watermarkedStickerBuffer = await watermarkStickerBuffer(stickerBuffer, {
+        maxBytes: MAX_STICKER_BYTES,
+      });
 
       installSoundStickerEncoder(proto);
       const upload = { upload: sock.waUploadToServer, logger: sock.logger };
       const [stickerMedia, audioMedia] = await Promise.all([
-        prepareWAMessageMedia({ sticker: stickerBuffer }, upload),
+        prepareWAMessageMedia({ sticker: watermarkedStickerBuffer }, upload),
         prepareWAMessageMedia({
           audio: audioBuffer,
           mimetype: 'audio/ogg; codecs=opus',
