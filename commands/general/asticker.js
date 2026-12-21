@@ -62,6 +62,25 @@ async function findLargestFittingDuration(maxDuration, fits, iterations = 8) {
   return low;
 }
 
+// Avoid repeatedly rendering every possible duration with a binary search.
+// Encoded size is approximately proportional to duration for both animated
+// WebP and fixed-bitrate Opus, so make a conservative proportional correction
+// and allow a few bounded retries for non-linear/variable-complexity clips.
+async function encodeWithinByteLimit(maxDuration, maxBytes, encode, attempts = 4) {
+  const minimum = Math.min(0.5, maxDuration);
+  let duration = maxDuration;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const output = await encode(duration);
+    if (output.length <= maxBytes) return { duration, output };
+    if (duration <= minimum) return null;
+
+    const sizeRatio = maxBytes / output.length;
+    const scale = Math.min(0.9, sizeRatio * 0.92);
+    duration = Math.max(minimum, duration * scale);
+  }
+  return null;
+}
+
 function getQuotedTarget(msg, chatId) {
   const context = msg.message?.extendedTextMessage?.contextInfo;
   if (!context?.quotedMessage) return null;
@@ -160,19 +179,20 @@ async function makeAnimatedWebp(
     return image.save(null);
   };
 
-  // Search at the most compact setting first. If the source duration fits,
-  // we keep it and then retry higher-quality encodes at that same duration.
-  // Otherwise, binary-search the longest shorter clip that fits. The chosen
-  // duration is also used for the audio so the two tracks stay synchronized.
+  // Start with the compact setting at the full requested duration. If it is
+  // over budget, estimate a shorter duration from the measured output size
+  // rather than re-rendering a binary-search series of nearly identical clips.
   const compact = STICKER_ENCODINGS[STICKER_ENCODINGS.length - 1];
-  const duration = await findLargestFittingDuration(maxDuration, async seconds => {
-    const encoded = await encodeAt(seconds, compact);
-    return encoded.length <= MAX_STICKER_BYTES;
-  });
-  if (!duration) throw new Error('sticker_over_limit');
+  const compactFit = await encodeWithinByteLimit(
+    maxDuration,
+    MAX_STICKER_BYTES,
+    seconds => encodeAt(seconds, compact),
+  );
+  if (!compactFit) throw new Error('sticker_over_limit');
+  const { duration } = compactFit;
 
   for (const settings of STICKER_ENCODINGS) {
-    const encoded = await encodeAt(duration, settings);
+    const encoded = settings === compact ? compactFit.output : await encodeAt(duration, settings);
     if (encoded.length <= MAX_STICKER_BYTES) {
       return { buffer: await packSticker(encoded), duration };
     }
@@ -263,21 +283,22 @@ module.exports = {
       fs.writeFileSync(overlayPath, await createWatermarkOverlayBuffer());
 
       const requestedDuration = clipDurationSeconds(video.seconds) || await probeDurationSeconds(inputPath);
-      const audioFitDuration = await findLargestFittingDuration(requestedDuration, async seconds => {
-        const audio = await encodeOpusAudio(inputPath, audioPath, seconds);
-        return audio.length <= MAX_STICKER_BYTES;
-      });
-      if (!audioFitDuration) throw new Error('audio_over_limit');
+      const audioFit = await encodeWithinByteLimit(
+        requestedDuration,
+        MAX_STICKER_BYTES,
+        seconds => encodeOpusAudio(inputPath, audioPath, seconds),
+      );
+      if (!audioFit) throw new Error('audio_over_limit');
 
       await extra.edit(progress.key, '🔊 _rendering sticker with KAMI-Bot watermark..._');
       const { buffer: stickerBuffer, duration } = await makeAnimatedWebp(
         inputPath,
         webpPath,
-        audioFitDuration,
+        audioFit.duration,
         runFfmpeg,
         overlayPath,
       );
-      const audioBuffer = await makeOpusAudio(inputPath, audioPath, duration);
+      const audioBuffer = audioFit.output;
       const watermarkedStickerBuffer = await watermarkStickerBuffer(stickerBuffer, {
         maxBytes: MAX_STICKER_BYTES,
       });
@@ -338,6 +359,7 @@ module.exports = {
     STICKER_ENCODINGS,
     clipDurationSeconds,
     findLargestFittingDuration,
+    encodeWithinByteLimit,
     probeDurationSeconds,
     makeAnimatedWebp,
     encodeOpusAudio,

@@ -42,6 +42,30 @@ test('duration search keeps the requested duration when it already fits', async 
   assert.equal(duration, 61);
 });
 
+test('size fitting uses a bounded proportional retry instead of many duration renders', async () => {
+  let renders = 0;
+  const fit = await _internals.encodeWithinByteLimit(15, 900, async seconds => {
+    renders++;
+    return Buffer.alloc(Math.ceil(seconds * 100));
+  });
+
+  assert.ok(fit);
+  assert.ok(fit.duration < 15);
+  assert.ok(fit.output.length <= 900);
+  assert.ok(renders <= 2);
+});
+
+test('size fitting renders a clip only once when the requested duration fits', async () => {
+  let renders = 0;
+  const fit = await _internals.encodeWithinByteLimit(5, 900, async seconds => {
+    renders++;
+    return Buffer.alloc(Math.ceil(seconds * 100));
+  });
+
+  assert.equal(fit.duration, 5);
+  assert.equal(renders, 1);
+});
+
 test('size-based duration search can exceed one minute when the encoded output fits', async () => {
   const duration = await _internals.findLargestFittingDuration(
     180,
