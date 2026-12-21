@@ -22,8 +22,35 @@ const {
 const execFileAsync = promisify(execFile);
 const MAX_SOURCE_BYTES = 50 * 1024 * 1024;
 const MAX_STICKER_BYTES = 900 * 1024;
-const MAX_CLIP_SECONDS = 5;
+const MAX_CLIP_SECONDS = 15;
 const FFMPEG_TIMEOUT_MS = 60_000;
+const STICKER_ENCODINGS = [
+  { fps: 15, quality: 60 },
+  { fps: 12, quality: 45 },
+  { fps: 10, quality: 32 },
+  { fps: 8, quality: 24 },
+  { fps: 6, quality: 18 },
+];
+
+function clipDurationSeconds(sourceSeconds) {
+  const duration = Number(sourceSeconds);
+  return Math.min(Number.isFinite(duration) && duration > 0 ? duration : MAX_CLIP_SECONDS, MAX_CLIP_SECONDS);
+}
+
+async function findLargestFittingDuration(maxDuration, fits, iterations = 5) {
+  if (await fits(maxDuration)) return maxDuration;
+  const minimum = Math.min(0.5, maxDuration);
+  if (maxDuration <= minimum || !(await fits(minimum))) return null;
+
+  let low = minimum;
+  let high = maxDuration;
+  for (let i = 0; i < iterations; i++) {
+    const candidate = (low + high) / 2;
+    if (await fits(candidate)) low = candidate;
+    else high = candidate;
+  }
+  return low;
+}
 
 function getQuotedTarget(msg, chatId) {
   const context = msg.message?.extendedTextMessage?.contextInfo;
@@ -68,39 +95,51 @@ async function runFfmpeg(args) {
   });
 }
 
-async function makeAnimatedWebp(inputPath, outputPath) {
-  const encodes = [
-    { fps: 15, quality: 60 },
-    { fps: 12, quality: 45 },
-    { fps: 10, quality: 32 },
-  ];
-
-  for (const settings of encodes) {
-    await runFfmpeg([
-      '-y', '-i', inputPath, '-t', String(MAX_CLIP_SECONDS),
+async function makeAnimatedWebp(inputPath, outputPath, maxDuration, runFfmpegImpl = runFfmpeg) {
+  const encodeAt = async (duration, settings) => {
+    await runFfmpegImpl([
+      '-y', '-i', inputPath, '-t', String(duration),
       '-an', '-vf',
       `scale=512:512:force_original_aspect_ratio=decrease,fps=${settings.fps},pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000`,
       '-c:v', 'libwebp', '-preset', 'default', '-loop', '0', '-vsync', '0',
       '-pix_fmt', 'yuva420p', '-quality', String(settings.quality),
       '-compression_level', '6', outputPath,
     ]);
+    return fs.readFileSync(outputPath);
+  };
 
-    const encoded = fs.readFileSync(outputPath);
+  const packSticker = async encoded => {
+    const image = new webp.Image();
+    await image.load(encoded);
+    image.exif = makeStickerExif();
+    return image.save(null);
+  };
+
+  // Search at the most compact setting first. If the source duration fits,
+  // we keep it and then retry higher-quality encodes at that same duration.
+  // Otherwise, binary-search the longest shorter clip that fits. The chosen
+  // duration is also used for the audio so the two tracks stay synchronized.
+  const compact = STICKER_ENCODINGS[STICKER_ENCODINGS.length - 1];
+  const duration = await findLargestFittingDuration(maxDuration, async seconds => {
+    const encoded = await encodeAt(seconds, compact);
+    return encoded.length <= MAX_STICKER_BYTES;
+  });
+  if (!duration) throw new Error('sticker_over_limit');
+
+  for (const settings of STICKER_ENCODINGS) {
+    const encoded = await encodeAt(duration, settings);
     if (encoded.length <= MAX_STICKER_BYTES) {
-      const image = new webp.Image();
-      await image.load(encoded);
-      image.exif = makeStickerExif();
-      return image.save(null);
+      return { buffer: await packSticker(encoded), duration };
     }
   }
   throw new Error('sticker_over_limit');
 }
 
-async function makeOpusAudio(inputPath, outputPath) {
+async function makeOpusAudio(inputPath, outputPath, duration, runFfmpegImpl = runFfmpeg) {
   try {
-    await runFfmpeg([
+    await runFfmpegImpl([
       '-y', '-i', inputPath,
-      '-map', '0:a:0', '-vn', '-t', String(MAX_CLIP_SECONDS),
+      '-map', '0:a:0', '-vn', '-t', String(duration),
       '-ac', '1', '-ar', '48000', '-c:a', 'libopus', '-b:a', '32k',
       '-vbr', 'constrained', '-application', 'voip', '-compression_level', '10',
       '-f', 'ogg', outputPath,
@@ -123,8 +162,8 @@ module.exports = {
   aliases: ['as', 'soundsticker', 'audiosticker'],
   reactions: { received: '🔊', generating: '🪄', done: '🩵' },
   category: 'general',
-  description: 'Turn a replied-to video into a sound sticker',
-  usage: '.asticker (reply to a video with audio)',
+  description: 'Turn a replied-to video into a synchronized sound sticker up to 15 seconds long',
+  usage: '.asticker (reply to a video with audio; up to 15 seconds)',
   noBanner: true,
 
   async execute(sock, msg, args, extra) {
@@ -168,10 +207,13 @@ module.exports = {
       if (source.length > MAX_SOURCE_BYTES) throw new Error('source_over_limit');
       fs.writeFileSync(inputPath, source);
 
-      const [stickerBuffer, audioBuffer] = await Promise.all([
-        makeAnimatedWebp(inputPath, webpPath),
-        makeOpusAudio(inputPath, audioPath),
-      ]);
+      const requestedDuration = clipDurationSeconds(video.seconds);
+      const { buffer: stickerBuffer, duration } = await makeAnimatedWebp(
+        inputPath,
+        webpPath,
+        requestedDuration,
+      );
+      const audioBuffer = await makeOpusAudio(inputPath, audioPath, duration);
 
       installSoundStickerEncoder(proto);
       const upload = { upload: sock.waUploadToServer, logger: sock.logger };
@@ -181,7 +223,7 @@ module.exports = {
           audio: audioBuffer,
           mimetype: 'audio/ogg; codecs=opus',
           ptt: false,
-          seconds: Math.min(Number(video.seconds) || MAX_CLIP_SECONDS, MAX_CLIP_SECONDS),
+          seconds: duration,
         }, upload),
       ]);
       const stickerMessage = stickerMedia.stickerMessage;
@@ -219,5 +261,14 @@ module.exports = {
       unregister?.();
       for (const file of [inputPath, webpPath, audioPath]) deleteTempFile(file);
     }
+  },
+
+  _internals: {
+    MAX_CLIP_SECONDS,
+    STICKER_ENCODINGS,
+    clipDurationSeconds,
+    findLargestFittingDuration,
+    makeAnimatedWebp,
+    makeOpusAudio,
   },
 };
