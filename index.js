@@ -771,6 +771,7 @@ async function startBot() {
   // === AUTO-CLEANUP WRAPPER ===
   // Wrap sendMessage to delete temp files after every media send
   const { cleanupTempFiles } = require('./utils/cleanup');
+  const { watermarkOutgoingContent } = require('./utils/stickerWatermark');
   const originalSendMessage = sock.sendMessage.bind(sock);
   sock.sendMessage = async (jid, content, options) => {
     const hasMedia = content && (
@@ -778,7 +779,8 @@ async function startBot() {
       content.document || content.sticker || content.gif
     );
     try {
-      const result = await originalSendMessage(jid, content, options);
+      const outgoingContent = await watermarkOutgoingContent(content);
+      const result = await originalSendMessage(jid, outgoingContent, options);
       return result;
     } finally {
       if (hasMedia) {
