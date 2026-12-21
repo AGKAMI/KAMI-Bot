@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const sharp = require('sharp');
+const WebP = require('node-webpmux');
 const {
   watermarkStickerBuffer,
   watermarkOutgoingContent,
@@ -81,4 +82,43 @@ test('watermarkStickerBuffer watermarks binary stickers once and skips marked st
   assert.deepEqual(repeated, result);
   assert.equal(isStickerBuffer(new Uint8Array(source)), true);
   assert.equal(isStickerBuffer('not-a-buffer'), false);
+});
+
+test('animated stickers are watermarked framewise without sending animated WebP through FFmpeg', async () => {
+  const firstFrame = await sharp({
+    create: { width: 32, height: 32, channels: 4, background: { r: 220, g: 40, b: 40, alpha: 1 } },
+  }).webp().toBuffer();
+  const secondFrame = await sharp({
+    create: { width: 32, height: 32, channels: 4, background: { r: 40, g: 80, b: 220, alpha: 1 } },
+  }).webp().toBuffer();
+  const frames = await Promise.all([
+    WebP.Image.generateFrame({ buffer: firstFrame, x: 16, y: 16, delay: 120, blend: false, dispose: false }),
+    WebP.Image.generateFrame({ buffer: secondFrame, x: 16, y: 16, delay: 120, blend: false, dispose: false }),
+  ]);
+  const animation = await WebP.Image.save(null, {
+    frames,
+    width: 512,
+    height: 512,
+    bgColor: [0, 0, 0, 0],
+    loops: 0,
+  });
+
+  const result = await watermarkStickerBuffer(animation, {
+    runFfmpeg: async () => { throw new Error('animated WebP must not be passed to FFmpeg'); },
+  });
+  const outputImage = new WebP.Image();
+  await outputImage.load(result);
+
+  assert.equal(outputImage.hasAnim, true);
+  assert.equal(outputImage.frames.length, 2);
+  assert.ok(outputImage.frames.every(frame => frame.width === 512 && frame.height === 512));
+  assert.equal(hasWatermarkMarker(outputImage.exif), true);
+  const stampedFrame = await outputImage.getFrameData(0);
+  let visibleOverlayPixels = 0;
+  for (let y = 456; y < 504; y++) {
+    for (let x = 0; x < 512; x++) {
+      if (stampedFrame[(y * 512 + x) * 4 + 3] > 0) visibleOverlayPixels++;
+    }
+  }
+  assert.ok(visibleOverlayPixels > 0, 'the bottom watermark should be rendered into animation frames');
 });

@@ -75,6 +75,159 @@ function buildOverlayFilter(fps) {
   return `${base}${input}[1:v]overlay=(W-w)/2:H-h-8:format=auto:shortest=1[outv]`;
 }
 
+function fillRect(canvas, width, height, x, y, rectWidth, rectHeight, color) {
+  const left = Math.max(0, x);
+  const top = Math.max(0, y);
+  const right = Math.min(width, x + rectWidth);
+  const bottom = Math.min(height, y + rectHeight);
+  for (let row = top; row < bottom; row++) {
+    for (let col = left; col < right; col++) {
+      const offset = (row * width + col) * 4;
+      canvas[offset] = color[0];
+      canvas[offset + 1] = color[1];
+      canvas[offset + 2] = color[2];
+      canvas[offset + 3] = color[3];
+    }
+  }
+}
+
+function replaceRect(canvas, canvasWidth, canvasHeight, patch, patchWidth, patchHeight, x, y) {
+  for (let row = 0; row < patchHeight; row++) {
+    const destY = y + row;
+    if (destY < 0 || destY >= canvasHeight) continue;
+    const startX = Math.max(0, -x);
+    const endX = Math.min(patchWidth, canvasWidth - x);
+    if (endX <= startX) continue;
+    const sourceOffset = (row * patchWidth + startX) * 4;
+    const targetOffset = (destY * canvasWidth + x + startX) * 4;
+    patch.copy(canvas, targetOffset, sourceOffset, sourceOffset + (endX - startX) * 4);
+  }
+}
+
+async function watermarkAnimatedSticker(image, originalExif, maxBytes) {
+  const width = image.width;
+  const height = image.height;
+  if (!image.frames?.length || width <= 0 || height <= 0) {
+    throw new Error('invalid_animated_sticker');
+  }
+
+  await webp.Image.initLib();
+  const overlayHeight = Math.max(1, Math.min(height, Math.round(width * 48 / 512)));
+  const overlay = await sharp(WATERMARK_SVG)
+    .resize(width, overlayHeight)
+    .png()
+    .toBuffer();
+  const overlayTop = Math.max(0, height - overlayHeight - Math.min(8, height - overlayHeight));
+  const background = Array.isArray(image.anim?.bgColor)
+    ? image.anim.bgColor
+    : [0, 0, 0, 0];
+
+  for (const settings of ENCODINGS) {
+    const canvas = Buffer.alloc(width * height * 4);
+    for (let offset = 0; offset < canvas.length; offset += 4) {
+      canvas[offset] = background[0];
+      canvas[offset + 1] = background[1];
+      canvas[offset + 2] = background[2];
+      canvas[offset + 3] = background[3];
+    }
+
+    const outputFrames = [];
+    let previousFrame = null;
+    let elapsedMs = 0;
+    let nextOutputMs = 0;
+    let skippedDuration = 0;
+
+    for (let index = 0; index < image.frames.length; index++) {
+      if (previousFrame?.dispose) {
+        fillRect(
+          canvas, width, height,
+          previousFrame.x, previousFrame.y,
+          previousFrame.width, previousFrame.height,
+          background,
+        );
+      }
+
+      const frame = image.frames[index];
+      const patch = Buffer.from(await image.getFrameData(index));
+      if (frame.blend) {
+        const composited = await sharp(canvas, {
+          raw: { width, height, channels: 4 },
+        }).composite([{
+          input: patch,
+          raw: { width: frame.width, height: frame.height, channels: 4 },
+          left: frame.x,
+          top: frame.y,
+          blend: 'over',
+        }]).raw().toBuffer();
+        composited.copy(canvas);
+      } else {
+        replaceRect(
+          canvas, width, height, patch,
+          frame.width, frame.height, frame.x, frame.y,
+        );
+      }
+
+      const delay = Math.max(1, Number(frame.delay) || 100);
+      const keepFrame = index === 0 || elapsedMs >= nextOutputMs || index === image.frames.length - 1;
+      if (keepFrame) {
+        if (outputFrames.length && skippedDuration) {
+          outputFrames[outputFrames.length - 1].delay += skippedDuration;
+        }
+        const stamped = await sharp(canvas, {
+          raw: { width, height, channels: 4 },
+        }).composite([{
+          input: overlay,
+          left: 0,
+          top: overlayTop,
+        }]).raw().toBuffer();
+        const encodedFrame = await sharp(stamped, {
+          raw: { width, height, channels: 4 },
+        }).webp({ quality: settings.quality, effort: 3 }).toBuffer();
+        outputFrames.push(await webp.Image.generateFrame({
+          buffer: encodedFrame,
+          x: 0,
+          y: 0,
+          delay,
+          blend: false,
+          dispose: false,
+        }));
+        skippedDuration = 0;
+        nextOutputMs = elapsedMs + 1000 / settings.fps;
+      } else {
+        skippedDuration += delay;
+      }
+      elapsedMs += delay;
+      previousFrame = frame;
+    }
+
+    if (skippedDuration && outputFrames.length) {
+      outputFrames[outputFrames.length - 1].delay += skippedDuration;
+    }
+
+    const outputImage = await webp.Image.getEmptyImage(true);
+    outputImage.convertToAnim();
+    outputImage.anim.bgColor = background;
+    outputImage.anim.loops = image.anim?.loops ?? 0;
+    outputImage.anim.frames = outputFrames;
+    outputImage.exif = withWatermarkMarker(originalExif);
+    if (image.iccp) outputImage.iccp = image.iccp;
+    if (image.xmp) outputImage.xmp = image.xmp;
+    const encoded = await outputImage.save(null, {
+      frames: outputFrames,
+      width,
+      height,
+      bgColor: background,
+      loops: image.anim?.loops ?? 0,
+      exif: true,
+      iccp: !!image.iccp,
+      xmp: !!image.xmp,
+    });
+    if (encoded.length <= maxBytes) return encoded;
+  }
+
+  throw new Error('watermarked_sticker_over_limit');
+}
+
 async function runFfmpeg(args) {
   await execFileAsync(ffmpegPath, args, {
     timeout: FFMPEG_TIMEOUT_MS,
@@ -92,6 +245,7 @@ async function watermarkStickerBuffer(sticker, options = {}) {
   await image.load(source);
   const originalExif = Buffer.isBuffer(image.exif) ? Buffer.from(image.exif) : null;
   if (hasWatermarkMarker(originalExif)) return source;
+  if (image.hasAnim) return watermarkAnimatedSticker(image, originalExif, maxBytes);
 
   const inputPath = createTempFilePath('kami-watermark-in', 'webp');
   const overlayPath = createTempFilePath('kami-watermark-overlay', 'png');
