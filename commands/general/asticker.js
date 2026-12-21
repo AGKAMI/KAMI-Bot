@@ -245,6 +245,7 @@ module.exports = {
         audioFitDuration,
       );
       const audioBuffer = await makeOpusAudio(inputPath, audioPath, duration);
+      await extra.edit(progress.key, '🔊 _adding KAMI-Bot watermark..._');
       const watermarkedStickerBuffer = await watermarkStickerBuffer(stickerBuffer, {
         maxBytes: MAX_STICKER_BYTES,
       });

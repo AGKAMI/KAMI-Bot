@@ -12,14 +12,12 @@ const execFileAsync = promisify(execFile);
 const WATERMARK_VERSION = 1;
 const DEFAULT_MAX_BYTES = 1024 * 1024;
 const FFMPEG_TIMEOUT_MS = 60_000;
+// Keep retries bounded. The incoming animated WebP is already size-limited;
+// re-encoding it at a higher frame rate can balloon the output and waste minutes.
 const ENCODINGS = [
-  { fps: null, quality: 75 },
-  { fps: null, quality: 65 },
-  { fps: null, quality: 55 },
-  { fps: 12, quality: 45 },
-  { fps: 10, quality: 35 },
-  { fps: 8, quality: 28 },
-  { fps: 6, quality: 20 },
+  { fps: 6, quality: 40 },
+  { fps: 4, quality: 30 },
+  { fps: 3, quality: 22 },
 ];
 const EXIF_HEADER = Buffer.from([
   0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00,

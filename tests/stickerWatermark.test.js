@@ -28,9 +28,11 @@ test('watermark EXIF marker preserves pack metadata and is detectable', () => {
   assert.equal(hasWatermarkMarker(marked), true);
 });
 
-test('watermark filter places the overlay at bottom center and supports frame reduction', () => {
+test('watermark filter places the overlay at bottom center and uses bounded, downsample-only retries', () => {
   assert.match(buildOverlayFilter(null), /overlay=\(W-w\)\/2:H-h-8/);
   assert.match(buildOverlayFilter(8), /fps=8/);
+  assert.deepEqual(_internals.ENCODINGS.map(({ fps }) => fps), [6, 4, 3]);
+  assert.equal(_internals.ENCODINGS.length, 3);
   assert.match(_internals.WATERMARK_SVG.toString(), /KAMI-Bot/);
   assert.match(_internals.WATERMARK_SVG.toString(), /fill-opacity="0\.43"/);
 });
