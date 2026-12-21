@@ -3,7 +3,15 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const sharp = require('sharp');
+const WebP = require('node-webpmux');
 const { _internals } = require('../commands/general/asticker');
+const {
+  hasWatermarkMarker,
+  readWatermarkMetadata,
+  buildAnimatedVideoFilter,
+  watermarkStickerBuffer,
+} = require('../utils/stickerWatermark');
 
 test('sound sticker duration follows the source without a fixed seconds ceiling', () => {
   assert.equal(_internals.clipDurationSeconds(4), 4);
@@ -54,6 +62,49 @@ test('Opus encoding uses the selected synchronized clip duration', async () => {
     });
     assert.deepEqual(output, Buffer.from('mock opus data'));
     assert.equal(ffmpegArgs[ffmpegArgs.indexOf('-t') + 1], '8.5');
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('sound sticker watermark is rendered from video input and output is marked to skip re-encoding', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asticker-watermark-test-'));
+  const outputPath = path.join(tempDir, 'sticker.webp');
+  const overlayPath = path.join(tempDir, 'overlay.png');
+  const imageBuffer = await sharp({
+    create: { width: 16, height: 16, channels: 4, background: { r: 80, g: 120, b: 160, alpha: 1 } },
+  }).webp().toBuffer();
+  const frame = await WebP.Image.generateFrame({ buffer: imageBuffer, delay: 120, blend: false, dispose: false });
+  const animatedInput = await WebP.Image.save(null, {
+    frames: [frame], width: 16, height: 16, bgColor: [0, 0, 0, 0], loops: 0,
+  });
+  let ffmpegArgs;
+
+  try {
+    const result = await _internals.makeAnimatedWebp(
+      'source-video',
+      outputPath,
+      1,
+      async args => {
+        ffmpegArgs = args;
+        fs.writeFileSync(args.at(-1), animatedInput);
+      },
+      overlayPath,
+    );
+    const outputImage = new WebP.Image();
+    await outputImage.load(result.buffer);
+
+    assert.ok(ffmpegArgs.includes('-filter_complex'));
+    const filter = ffmpegArgs[ffmpegArgs.indexOf('-filter_complex') + 1];
+    assert.match(filter, /color=#00000000/);
+    assert.match(filter, /overlay=/);
+    assert.equal(filter, buildAnimatedVideoFilter(15));
+    assert.equal(outputImage.hasAnim, true);
+    assert.equal(hasWatermarkMarker(outputImage.exif), true);
+    assert.deepEqual(readWatermarkMetadata(outputImage.exif).emojis, ['🔊']);
+    assert.deepEqual(await watermarkStickerBuffer(result.buffer, {
+      runFfmpeg: async () => { throw new Error('marked sound sticker must not be re-encoded'); },
+    }), result.buffer);
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
