@@ -6,7 +6,11 @@ const sharp = require('sharp');
 const webp = require('node-webpmux');
 const ffmpegPath = require('ffmpeg-static');
 const config = require('../config');
-const { createTempFilePath, deleteTempFiles } = require('./tempManager');
+const {
+  createTempFilePath,
+  deleteTempFiles,
+  registerTempFiles,
+} = require('./tempManager');
 
 const execFileAsync = promisify(execFile);
 const WATERMARK_VERSION = 1;
@@ -94,6 +98,7 @@ async function watermarkStickerBuffer(sticker, options = {}) {
   const outputPath = createTempFilePath('kami-watermark-out', 'webp');
   const tempFiles = [inputPath, overlayPath, outputPath];
   const runFfmpegImpl = options.runFfmpeg || runFfmpeg;
+  registerTempFiles(tempFiles);
 
   try {
     fs.writeFileSync(inputPath, source);
