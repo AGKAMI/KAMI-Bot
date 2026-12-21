@@ -38,9 +38,8 @@ const MAX_VIDEO_BYTES = 16 * 1024 * 1024;
 // ── Optional proxy for TikTok metadata APIs ─────────────────
 // Datacenter IPs get 403/429'd by tikwm and rate-boxed by TikTok's API
 // edge. Set TT_PROXY_URL in the panel env (http://user:pass@host:port)
-// and ONLY the small JSON metadata calls route through it — the video
-// bytes still download DIRECT from TikTok's CDN (which isn't blocked),
-// so proxy bandwidth stays at kilobytes per download.
+// and metadata/page requests route through it — video bytes still download
+// directly from TikTok's CDN, keeping proxy bandwidth low.
 let _proxyAgent = null;
 let _proxyTried = false;
 function getProxyAgent() {
@@ -470,6 +469,7 @@ async function methodEmbed(url) {
       'User-Agent': TIKWM_HEADERS['User-Agent'],
       'Accept': 'text/html,application/xhtml+xml,*/*;q=0.8',
     },
+    ...apiAxiosConfig(),
   });
   const videoUrl = extractEmbedUrl(res.data);
   if (!videoUrl) throw new Error('embed: no CDN URL in embed page');
