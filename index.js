@@ -763,6 +763,11 @@ async function startBot() {
     getMessage: async () => undefined // Don't load messages from store
   });
 
+  // Track bot-initiated removals of its own account and correlate them with
+  // participant exit events (including LID/PN identity variants).
+  const groupExitTracker = require('./utils/groupExitTracker');
+  groupExitTracker.install(sock);
+
   // === AUTO-CLEANUP WRAPPER ===
   // Wrap sendMessage to delete temp files after every media send
   const { cleanupTempFiles } = require('./utils/cleanup');
@@ -970,6 +975,13 @@ async function startBot() {
       console.log(`👑 Owner: ${ownerNames}`);
       console.log('');
       console.log('💀 KAMI Bot is ready!\n');
+
+      // On reconnect, check groups where we previously observed KAMI joining.
+      // This catches a missed exit event; forbidden metadata stays inconclusive.
+      setTimeout(() => {
+        groupExitTracker.verifyKnownGroups(sock).catch(e =>
+          console.error('[BOT-GROUP-TRACKER] reconnect verification failed:', e.message));
+      }, 90 * 1000).unref();
 
       const { logEvent } = require('./utils/botLogger');
       logEvent('bot_ready', {
@@ -1330,6 +1342,9 @@ async function startBot() {
 
   // Group participant updates (join/leave)
   sock.ev.on('group-participants.update', async (update) => {
+    try { groupExitTracker.recordParticipantUpdate(sock, update); } catch (e) {
+      console.error('[BOT-GROUP-TRACKER] participant update logging failed:', e.message);
+    }
     await handler.handleGroupUpdate(sock, update);
   });
 
