@@ -103,6 +103,7 @@ test('sound sticker watermark is rendered from video input and output is marked 
     frames: [frame], width: 16, height: 16, bgColor: [0, 0, 0, 0], loops: 0,
   });
   let ffmpegArgs;
+  let ffmpegRuns = 0;
 
   try {
     const result = await _internals.makeAnimatedWebp(
@@ -110,6 +111,7 @@ test('sound sticker watermark is rendered from video input and output is marked 
       outputPath,
       1,
       async args => {
+        ffmpegRuns++;
         ffmpegArgs = args;
         fs.writeFileSync(args.at(-1), animatedInput);
       },
@@ -118,11 +120,13 @@ test('sound sticker watermark is rendered from video input and output is marked 
     const outputImage = new WebP.Image();
     await outputImage.load(result.buffer);
 
+    assert.equal(ffmpegRuns, 1, 'a fitting sticker should require one WebP render');
+    assert.equal(ffmpegArgs[ffmpegArgs.indexOf('-compression_level') + 1], '3');
     assert.ok(ffmpegArgs.includes('-filter_complex'));
     const filter = ffmpegArgs[ffmpegArgs.indexOf('-filter_complex') + 1];
     assert.match(filter, /color=#00000000/);
     assert.match(filter, /overlay=/);
-    assert.equal(filter, buildAnimatedVideoFilter(15));
+    assert.equal(filter, buildAnimatedVideoFilter(10));
     assert.equal(outputImage.hasAnim, true);
     assert.equal(hasWatermarkMarker(outputImage.exif), true);
     assert.deepEqual(readWatermarkMetadata(outputImage.exif).emojis, ['🔊']);

@@ -34,12 +34,11 @@ const execFileAsync = promisify(execFile);
 const MAX_SOURCE_BYTES = 50 * 1024 * 1024;
 const MAX_STICKER_BYTES = 900 * 1024;
 const FFMPEG_TIMEOUT_MS = 60_000;
+// A single moderate render is much faster than repeatedly encoding the same
+// frames at successively lower quality. Size correction retries this preset
+// only when necessary.
 const STICKER_ENCODINGS = [
-  { fps: 15, quality: 60 },
-  { fps: 12, quality: 45 },
   { fps: 10, quality: 32 },
-  { fps: 8, quality: 24 },
-  { fps: 6, quality: 18 },
 ];
 
 function clipDurationSeconds(sourceSeconds) {
@@ -165,9 +164,14 @@ async function makeAnimatedWebp(
     args.push(
       '-c:v', 'libwebp', '-preset', 'default', '-loop', '0', '-vsync', '0',
       '-pix_fmt', 'yuva420p', '-quality', String(settings.quality),
-      '-compression_level', '6', outputPath,
+      '-compression_level', '3', outputPath,
     );
+    const renderStartedAt = Date.now();
     await runFfmpegImpl(args);
+    console.info(
+      `[ASTICKER] WebP render ${duration}s at ${settings.fps}fps/q${settings.quality} ` +
+      `took ${Date.now() - renderStartedAt}ms`,
+    );
     return fs.readFileSync(outputPath);
   };
 
@@ -187,6 +191,7 @@ async function makeAnimatedWebp(
     maxDuration,
     MAX_STICKER_BYTES,
     seconds => encodeAt(seconds, compact),
+    3,
   );
   if (!compactFit) throw new Error('sticker_over_limit');
   const { duration } = compactFit;
