@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 
 const { _internals } = require('../commands/media/tiktok');
-const { extractEmbedUrl, isPlaceholder, isBlockedHost, extractVideoId, extractSlideshowImages } = _internals;
+const { extractEmbedUrl, isPlaceholder, isBlockedHost, extractVideoId, extractSlideshowImages, sendVideo } = _internals;
 
 test('extractEmbedUrl: raw v45 URL, decodes HTML entities', () => {
   const html = '<script>{"playAddr":"https://v45.tiktokcdn-eu.com/aaa/bbb/video/tos/alisg/x/?a=1&amp;bti=ODsz&amp;&amp;policy=2&signature=abc"}</script>';
@@ -87,6 +87,31 @@ test('extractSlideshowImages: photo-mode image_post_info nested display_image', 
 test('extractSlideshowImages: no images at all -> empty (regular video aweme)', () => {
   assert.deepEqual(extractSlideshowImages({}), []);
   assert.deepEqual(extractSlideshowImages({ video: { play_addr: { url_list: ['https://cdn.example/v.mp4'] } } }), []);
+});
+
+test('sendVideo records CDN download errors with a download stage label', async () => {
+  const result = await sendVideo(
+    {}, 'chat', 'https://cdn.example/video.mp4', 'clip', {}, {},
+    { downloadToTempFile: async () => { throw new Error('Request failed with status code 403'); } },
+  );
+
+  assert.deepEqual(result, {
+    sent: false,
+    error: 'download: Request failed with status code 403',
+  });
+});
+
+test('sendVideo records WhatsApp upload errors separately from CDN download errors', async () => {
+  const result = await sendVideo(
+    { sendMessage: async () => { throw new Error('media upload rejected'); } },
+    'chat', 'https://cdn.example/video.mp4', 'clip', {}, {},
+    { downloadToTempFile: async () => ({ path: '/tmp/no-file-needed.mp4', size: 1024 }) },
+  );
+
+  assert.deepEqual(result, {
+    sent: false,
+    error: 'WhatsApp upload: media upload rejected',
+  });
 });
 
 test('methodYtDlp: returns selected mp4 metadata with extractor headers', async () => {
