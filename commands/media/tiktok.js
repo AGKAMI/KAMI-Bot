@@ -102,6 +102,7 @@ const dlAxios = axios.create({
 // no error text and no video (the "choked .tt" bug).
 const RUHEND_TIMEOUT_MS = 30000;
 const YTDLP_TIMEOUT_MS = 45000;
+const YTDLP_DOWNLOAD_TIMEOUT_MS = 90000;
 const YTDLP_PATH = resolveYtDlpPath();
 const URL_SEND_TIMEOUT_MS = 60000;
 // Umbrella: if anything (even a Baileys send) stalls past this, the run
@@ -160,6 +161,37 @@ async function downloadToTempFile(remoteUrl, extraHeaders = {}) {
   return { path: tmpPath, size: written };
 }
 
+// If a signed TikTok CDN URL rejects a plain HTTP client, let yt-dlp perform
+// the transfer with the same extractor/session headers it used to resolve it.
+// Stream to disk and enforce the WhatsApp size cap before attempting upload.
+async function downloadWithYtDlp(pageUrl, runExec = execFilePromise) {
+  const tmpPath = path.join(os.tmpdir(), `tt-ytdlp-${Date.now()}-${Math.floor(Math.random() * 1e6)}.mp4`);
+  try {
+    await runExec(YTDLP_PATH, [
+      '--no-warnings',
+      '--no-progress',
+      '--no-playlist',
+      '--no-part',
+      '--max-filesize', '16M',
+      '-f', 'best[ext=mp4]/best',
+      '-o', tmpPath,
+      pageUrl,
+    ], {
+      timeout: YTDLP_DOWNLOAD_TIMEOUT_MS,
+      maxBuffer: 2 * 1024 * 1024,
+      windowsHide: true,
+    });
+
+    const stats = await fsp.stat(tmpPath);
+    if (stats.size > MAX_VIDEO_BYTES) throw new Error('video too large (>16MB)');
+    if (!stats.size) throw new Error('yt-dlp produced an empty video');
+    return { path: tmpPath, size: stats.size };
+  } catch (error) {
+    await fsp.unlink(tmpPath).catch(() => {});
+    throw error;
+  }
+}
+
 async function sendVideo(sock, chatId, videoUrl, title, msg, videoHeaders = {}, options = {}) {
   if (isBlockedHost(videoUrl)) {
     console.error('[TT] refusing to download from promo-clip host:', videoUrl.slice(0, 60));
@@ -169,7 +201,15 @@ async function sendVideo(sock, chatId, videoUrl, title, msg, videoHeaders = {}, 
   let stage = 'download';
   try {
     const download = options.downloadToTempFile || downloadToTempFile;
-    tmpFile = await download(videoUrl, videoHeaders);
+    try {
+      tmpFile = await download(videoUrl, videoHeaders);
+    } catch (error) {
+      const isForbidden = error.response?.status === 403 || /status code 403/i.test(error.message || '');
+      if (!options.ytDlpSourceUrl || !isForbidden) throw error;
+      stage = 'yt-dlp CDN retry';
+      const downloadWithYtDlpImpl = options.downloadWithYtDlp || downloadWithYtDlp;
+      tmpFile = await downloadWithYtDlpImpl(options.ytDlpSourceUrl);
+    }
     console.log(`[TT] downloaded ${(tmpFile.size / 1048576).toFixed(1)}MB to temp`);
 
     const botName = config.botName.toUpperCase();
@@ -374,6 +414,7 @@ async function methodYtDlp(url, runExec = execFilePromise) {
     videoUrl,
     title: item.title || item.description || null,
     videoHeaders: item.http_headers || info.http_headers || {},
+    ytDlpSourceUrl: url,
   };
 }
 
@@ -603,7 +644,15 @@ module.exports = {
                 lastError = new Error(`${method.name}: video rendition of a photo post`);
                 continue;
               }
-              const sendResult = await sendVideo(sock, extra.from, result.videoUrl, result.title, msg, result.videoHeaders);
+              const sendResult = await sendVideo(
+                sock,
+                extra.from,
+                result.videoUrl,
+                result.title,
+                msg,
+                result.videoHeaders,
+                result.ytDlpSourceUrl ? { ytDlpSourceUrl: result.ytDlpSourceUrl } : {},
+              );
               sent = sendResult.sent;
               sendFailure = sendResult.error;
             }
@@ -666,6 +715,7 @@ module.exports = {
     methodRuhend,
     methodYtDlp,
     sendVideo,
+    downloadWithYtDlp,
     sendSlideshow,
     methodTikwm,
     methodTikApi,
@@ -678,6 +728,7 @@ module.exports = {
     extractSlideshowImages,
     RUHEND_TIMEOUT_MS,
     YTDLP_TIMEOUT_MS,
+    YTDLP_DOWNLOAD_TIMEOUT_MS,
     URL_SEND_TIMEOUT_MS,
     WATCHDOG_MS,
     TIKTOK_REGEX,
