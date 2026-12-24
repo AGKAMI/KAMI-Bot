@@ -160,14 +160,16 @@ async function downloadToTempFile(remoteUrl, extraHeaders = {}) {
   return { path: tmpPath, size: written };
 }
 
-async function sendVideo(sock, chatId, videoUrl, title, msg, videoHeaders = {}) {
+async function sendVideo(sock, chatId, videoUrl, title, msg, videoHeaders = {}, options = {}) {
   if (isBlockedHost(videoUrl)) {
     console.error('[TT] refusing to download from promo-clip host:', videoUrl.slice(0, 60));
-    return false;
+    return { sent: false, error: 'blocked promo-clip host' };
   }
   let tmpFile = null;
+  let stage = 'download';
   try {
-    tmpFile = await downloadToTempFile(videoUrl, videoHeaders);
+    const download = options.downloadToTempFile || downloadToTempFile;
+    tmpFile = await download(videoUrl, videoHeaders);
     console.log(`[TT] downloaded ${(tmpFile.size / 1048576).toFixed(1)}MB to temp`);
 
     const botName = config.botName.toUpperCase();
@@ -175,6 +177,7 @@ async function sendVideo(sock, chatId, videoUrl, title, msg, videoHeaders = {}) 
       ? `*DOWNLOADED BY ${botName}*\n\n${title}\n_${voice.lead('affirm')}, enjoy_`
       : `*DOWNLOADED BY ${botName}*\n_${voice.lead('affirm')}, enjoy_`;
 
+    stage = 'WhatsApp upload';
     await withTimeout(
       sock.sendMessage(chatId, {
         video: { url: tmpFile.path },
@@ -184,10 +187,11 @@ async function sendVideo(sock, chatId, videoUrl, title, msg, videoHeaders = {}) 
       URL_SEND_TIMEOUT_MS,
       'URL send'
     );
-    return true;
+    return { sent: true };
   } catch (e) {
-    console.error('[TT] download/send failed:', e.message);
-    return false;
+    const error = `${stage}: ${e.message || 'unknown error'}`;
+    console.error(`[TT] ${error}`);
+    return { sent: false, error };
   } finally {
     if (tmpFile) await fsp.unlink(tmpFile.path).catch(() => {});
   }
@@ -587,6 +591,7 @@ module.exports = {
             if (aborted) break;
 
             let sent = false;
+            let sendFailure = null;
             if (result.type === 'slideshow' && result.images?.length > 0) {
               sent = await sendSlideshow(sock, extra.from, result.images, result.title, msg, () => aborted);
             } else if (result.videoUrl) {
@@ -598,7 +603,9 @@ module.exports = {
                 lastError = new Error(`${method.name}: video rendition of a photo post`);
                 continue;
               }
-              sent = await sendVideo(sock, extra.from, result.videoUrl, result.title, msg, result.videoHeaders);
+              const sendResult = await sendVideo(sock, extra.from, result.videoUrl, result.title, msg, result.videoHeaders);
+              sent = sendResult.sent;
+              sendFailure = sendResult.error;
             }
 
             if (sent) {
@@ -606,7 +613,9 @@ module.exports = {
               ttBump(method.name, true);
               break;
             }
-            ttBump(method.name, false, 'send failed');
+            const failure = sendFailure || 'send failed';
+            lastError = new Error(failure);
+            ttBump(method.name, false, failure.slice(0, 120));
           } catch (e) {
             console.error(`[TT] ${method.name} failed: ${e.message}`);
             ttBump(method.name, false, e.message.slice(0, 60));
