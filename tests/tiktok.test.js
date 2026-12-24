@@ -2,6 +2,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert');
+const fs = require('node:fs');
 
 const { _internals } = require('../commands/media/tiktok');
 const { extractEmbedUrl, isPlaceholder, isBlockedHost, extractVideoId, extractSlideshowImages, sendVideo } = _internals;
@@ -101,6 +102,27 @@ test('sendVideo records CDN download errors with a download stage label', async 
   });
 });
 
+test('sendVideo retries a yt-dlp CDN 403 by downloading through yt-dlp itself', async () => {
+  let fallbackUrl;
+  let sent = false;
+  const result = await sendVideo(
+    { sendMessage: async () => { sent = true; } },
+    'chat', 'https://cdn.example/video.mp4', 'clip', {}, {},
+    {
+      ytDlpSourceUrl: 'https://vt.tiktok.com/example/',
+      downloadToTempFile: async () => { throw new Error('Request failed with status code 403'); },
+      downloadWithYtDlp: async url => {
+        fallbackUrl = url;
+        return { path: '/tmp/no-file-needed.mp4', size: 2048 };
+      },
+    },
+  );
+
+  assert.deepEqual(result, { sent: true });
+  assert.equal(fallbackUrl, 'https://vt.tiktok.com/example/');
+  assert.equal(sent, true);
+});
+
 test('sendVideo records WhatsApp upload errors separately from CDN download errors', async () => {
   const result = await sendVideo(
     { sendMessage: async () => { throw new Error('media upload rejected'); } },
@@ -112,6 +134,27 @@ test('sendVideo records WhatsApp upload errors separately from CDN download erro
     sent: false,
     error: 'WhatsApp upload: media upload rejected',
   });
+});
+
+test('downloadWithYtDlp uses bounded, size-capped local file output', async () => {
+  const { downloadWithYtDlp, YTDLP_DOWNLOAD_TIMEOUT_MS } = _internals;
+  let call;
+  let outputPath;
+  const result = await downloadWithYtDlp('https://vt.tiktok.com/example/', async (...args) => {
+    call = args;
+    outputPath = args[1][args[1].indexOf('-o') + 1];
+    fs.writeFileSync(outputPath, Buffer.alloc(2048));
+  });
+
+  try {
+    assert.equal(result.path, outputPath);
+    assert.equal(result.size, 2048);
+    assert.ok(call[1].includes('--max-filesize'));
+    assert.equal(call[1][call[1].indexOf('--max-filesize') + 1], '16M');
+    assert.equal(call[2].timeout, YTDLP_DOWNLOAD_TIMEOUT_MS);
+  } finally {
+    await fs.promises.unlink(outputPath).catch(() => {});
+  }
 });
 
 test('methodYtDlp: returns selected mp4 metadata with extractor headers', async () => {
@@ -130,6 +173,7 @@ test('methodYtDlp: returns selected mp4 metadata with extractor headers', async 
   assert.equal(result.videoUrl, 'https://v16m.tiktokcdn.com/video.mp4');
   assert.equal(result.title, 'Free test video');
   assert.deepEqual(result.videoHeaders, { Referer: 'https://www.tiktok.com/' });
+  assert.equal(result.ytDlpSourceUrl, 'https://www.tiktok.com/@creator/video/7412345678901234567');
   assert.ok(call[1].includes('--dump-single-json'));
   assert.equal(call[2].timeout, YTDLP_TIMEOUT_MS);
 });
