@@ -108,6 +108,28 @@ const getMessageContent = (msg) => {
   return m;
 };
 
+// Forwarding metadata only says where content came from; it does not mean the
+// sender tagged a group. Require WhatsApp's explicit groupMentions payload (or
+// the explicit group-status-mention message type) before anti-tag can act.
+function isGroupTagMessage(msg, groupJid) {
+  const raw = getMessageContent(msg) || msg?.message;
+  if (!raw) return false;
+  if (raw.groupStatusMentionMessage || raw.protocolMessage?.type === 25) return true;
+
+  const scan = (value, depth = 0) => {
+    if (!value || typeof value !== 'object' || depth > 10) return false;
+    const mentions = value.contextInfo?.groupMentions;
+    if (Array.isArray(mentions) && mentions.some(mention => mention?.groupJid === groupJid)) return true;
+    return Object.values(value).some(child =>
+      Array.isArray(child)
+        ? child.some(item => scan(item, depth + 1))
+        : scan(child, depth + 1),
+    );
+  };
+
+  return scan(raw);
+}
+
 // Cached group metadata getter with rate limit handling (for non-admin checks)
 const getCachedGroupMetadata = async (sock, groupId) => {
   try {
@@ -2849,43 +2871,7 @@ const handleAntigroupmention = async (sock, msg, groupMetadata) => {
     
     if (!groupSettings.antigroupmention) return;
     
-    // Unwrap message containers first
-    const content = getMessageContent(msg);
-    const messageType = content ? Object.keys(content).find(key => !['protocolMessage', 'senderKeyDistributionMessage', 'messageContextInfo'].includes(key)) : null;
-    
-    // Check if this is a forwarded status message that mentions the group
-    let isForwardedStatus = false;
-    
-    const rawMsg = content || msg.message;
-    if (rawMsg) {
-      // Direct checks for known status mention message types
-      isForwardedStatus = isForwardedStatus || !!rawMsg.groupStatusMentionMessage;
-      isForwardedStatus = isForwardedStatus || 
-        (rawMsg.protocolMessage && rawMsg.protocolMessage.type === 25); // STATUS_MENTION_MESSAGE
-      
-      // Check for forwarded newsletter info in various message types
-      const ctx = rawMsg.extendedTextMessage?.contextInfo || rawMsg.contextInfo;
-      if (ctx?.forwardedNewsletterMessageInfo) {
-        isForwardedStatus = true;
-      }
-      
-      // Check image/video captions for newsletter info
-      if (rawMsg.imageMessage?.contextInfo?.forwardedNewsletterMessageInfo) {
-        isForwardedStatus = true;
-      }
-      if (rawMsg.videoMessage?.contextInfo?.forwardedNewsletterMessageInfo) {
-        isForwardedStatus = true;
-      }
-      
-      // Generic forwarded checks
-      if (ctx) {
-        isForwardedStatus = isForwardedStatus || !!ctx.isForwarded;
-        isForwardedStatus = isForwardedStatus || !!ctx.forwardingScore;
-        isForwardedStatus = isForwardedStatus || !!ctx.quotedMessageTimestamp;
-      }
-    }
-    
-    if (!isForwardedStatus) return;
+    if (!isGroupTagMessage(msg, from)) return;
     
     const senderIsAdmin = await isAdmin(sock, sender, from, groupMetadata);
     const senderIsOwner = isOwner(sender);
@@ -3041,6 +3027,7 @@ module.exports = {
   _botKicked,
   allowTempDm,
   isTempAllowed,
+  _internals: { isGroupTagMessage },
 };
 
 
