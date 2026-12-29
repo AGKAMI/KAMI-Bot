@@ -130,6 +130,36 @@ function isGroupTagMessage(msg, groupJid) {
   return scan(raw);
 }
 
+const LINK_PATTERN = /(https?:\/\/|www\.)\S+|(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+(?:com|co\.za|org|net|edu|gov|mil|info|biz|io|me|tv|cc|uk|za|us|de|fr|jp|cn|br|in|au|ca)\b(?:\/\S*)?/i;
+const LINK_PREVIEW_URL_FIELDS = new Set([
+  'sourceUrl', 'canonicalUrl', 'matchedText', 'adPreviewUrl', 'wtwaWebsiteUrl',
+]);
+
+// Link previews can carry their destination in contextInfo.externalAdReply even
+// when the message text/caption has no visible URL. Inspect URL-bearing preview
+// fields only; thumbnail/media CDN URLs and forwarding metadata are not links
+// posted by the member and should not trigger anti-link.
+function hasAntilinkMatch(content, body = '') {
+  if (LINK_PATTERN.test(body)) return true;
+
+  const scan = (value, depth = 0) => {
+    if (!value || typeof value !== 'object' || depth > 10) return false;
+    for (const [key, child] of Object.entries(value)) {
+      if (LINK_PREVIEW_URL_FIELDS.has(key) && typeof child === 'string' && LINK_PATTERN.test(child)) {
+        return true;
+      }
+      if (Array.isArray(child)) {
+        if (child.some(item => scan(item, depth + 1))) return true;
+      } else if (child && typeof child === 'object' && scan(child, depth + 1)) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  return scan(content);
+}
+
 // Cached group metadata getter with rate limit handling (for non-admin checks)
 const getCachedGroupMetadata = async (sock, groupId) => {
   try {
@@ -2777,13 +2807,9 @@ const handleAntilink = async (sock, msg, groupMetadata) => {
                  content.imageMessage?.caption || 
                  content.videoMessage?.caption || '';
     
-    if (!body || !body.trim()) return;
-    
-    // Link detection — only matches explicit URLs (http/https/www) or known TLDs
-    // Avoids false positives on file.txt, bot.name, abbreviations, etc.
-    const linkPattern = /(https?:\/\/|www\.)\S+|(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+(?:com|co\.za|org|net|edu|gov|mil|info|biz|io|me|tv|cc|uk|za|us|de|fr|jp|cn|br|in|au|ca)\b(?:\/\S*)?/i;
-    
-    if (!linkPattern.test(body)) return;
+    // Link detection covers visible text and URL-bearing link-preview metadata,
+    // including previews whose URL isn't displayed in the message text.
+    if (!hasAntilinkMatch(content, body)) return;
     
     const senderIsAdmin = await isAdmin(sock, sender, from, groupMetadata);
     const senderIsOwner = isOwner(sender);
@@ -3027,7 +3053,7 @@ module.exports = {
   _botKicked,
   allowTempDm,
   isTempAllowed,
-  _internals: { isGroupTagMessage },
+  _internals: { isGroupTagMessage, hasAntilinkMatch },
 };
 
 
