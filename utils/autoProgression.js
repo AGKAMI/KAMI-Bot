@@ -335,6 +335,30 @@ const { voice, mention } = require('../utils/format');
 const _digits = (jid) => String(jid || '').split(':')[0].split('@')[0].replace(/\D/g, '');
 const _dayMs = 24 * 60 * 60 * 1000;
 
+// The connected account can appear in group rosters under either its PN JID
+// or its LID. Protect both identities (and their known mapped variants) from
+// inactivity notices/kicks; comparing only sock.user.id misses LID-only rows.
+const _isPhoneJid = jid => typeof jid === 'string' &&
+  (jid.endsWith('@s.whatsapp.net') || jid.endsWith('@hosted'));
+
+const _buildBotIdentity = (sock) => {
+  const jids = new Set();
+  for (const jid of [sock?.user?.id, sock?.user?.lid].filter(Boolean)) {
+    jids.add(String(jid));
+    try { for (const variant of buildComparableIds(jid)) jids.add(String(variant)); } catch (_) {}
+  }
+  const pnDigits = new Set([...jids].filter(_isPhoneJid).map(_digits).filter(Boolean));
+  return { jids, pnDigits };
+};
+
+const _isBotIdentity = (jid, identity) => {
+  if (!jid || !identity) return false;
+  let variants = [String(jid)];
+  try { variants = [...new Set([...variants, ...buildComparableIds(jid).map(String)])]; } catch (_) {}
+  if (variants.some(variant => identity.jids.has(variant))) return true;
+  return variants.some(variant => _isPhoneJid(variant) && identity.pnDigits.has(_digits(variant)));
+};
+
 const _teamLabel = (info) =>
   info.name || getTeamDisplayName(info.key || info.jid, null) || info.key || info.jid || 'Unknown';
 
@@ -392,7 +416,7 @@ const _inactiveFromActivity = (groupJid, activity, s, now) => {
 
 // ── Dry-run due computation (shared by kick pass + preview) ──
 // reason === null → eligible for removal; otherwise why it's excluded.
-const _computeDueFlags = (teamsByJid, participantsByGroup, inactiveByGroup, ownerDigits, botDigits, now) => {
+const _computeDueFlags = (teamsByJid, participantsByGroup, inactiveByGroup, ownerDigits, botIdentity, now) => {
   const out = [];
   for (const [groupJid, flags] of Object.entries(_state.flagged)) {
     const teamInfo = teamsByJid.get(groupJid);
@@ -423,9 +447,10 @@ const _computeDueFlags = (teamsByJid, participantsByGroup, inactiveByGroup, owne
       const targetId = memberDigits.map(d => pmap.get(d)).find(Boolean);
 
       let reason = null;
-      if (!targetId) reason = 'left';
+      if (_isBotIdentity(entryJid, botIdentity) || _isBotIdentity(targetId, botIdentity)) reason = 'bot';
+      else if (!targetId) reason = 'left';
       else if (!memberDigits.some(d => inactiveDigits.has(d))) reason = 'active';
-      else if (memberDigits.some(d => ownerDigits.has(d) || d === botDigits)) reason = 'owner';
+      else if (memberDigits.some(d => ownerDigits.has(d))) reason = 'owner';
       else if (variants.some(v => database.isOwnerProtected(groupJid, v))) reason = 'protected';
       else {
         // New-member guard: kick-eligible only after firstSeen + window
@@ -443,7 +468,7 @@ const _computeDueFlags = (teamsByJid, participantsByGroup, inactiveByGroup, owne
 // Flag bookkeeping (left/active/owner/protected) always runs. Actual removals
 // honour: effective enabled, bot-admin, maxKicksPerCycle (per-group).
 // Kick FAILURES keep flags (retry next cycle); terminal states delete them.
-const _runKickPass = async (sock, teamsByJid, participantsByGroup, inactiveByGroup, ownerDigits, botDigits, now) => {
+const _runKickPass = async (sock, teamsByJid, participantsByGroup, inactiveByGroup, ownerDigits, botIdentity, now) => {
   const handler = require('../handler');
   let kicked = 0;
 
@@ -455,7 +480,7 @@ const _runKickPass = async (sock, teamsByJid, participantsByGroup, inactiveByGro
     }
   }
 
-  const due = _computeDueFlags(teamsByJid, participantsByGroup, inactiveByGroup, ownerDigits, botDigits, now);
+  const due = _computeDueFlags(teamsByJid, participantsByGroup, inactiveByGroup, ownerDigits, botIdentity, now);
   const eligible = due.filter(d => !d.reason);
 
   // Safe bookkeeping: clear flags that can never lead to a kick
@@ -463,6 +488,8 @@ const _runKickPass = async (sock, teamsByJid, participantsByGroup, inactiveByGro
     if (!d.reason || d.reason === 'too-new') continue;
     if (d.reason === 'protected') {
       console.log(`[INACTIVE-CHECK] AUTO-KICK skipped ${d.memberDigits[0]} — owner-protected`);
+    } else if (d.reason === 'bot') {
+      console.log(`[INACTIVE-CHECK] AUTO-KICK skipped ${d.memberDigits[0]} — bot identity`);
     }
     if (_state.flagged[d.groupJid]) delete _state.flagged[d.groupJid][d.entryJid];
     _saveState();
@@ -534,7 +561,7 @@ const _runKickPass = async (sock, teamsByJid, participantsByGroup, inactiveByGro
 const _scanAll = async (sock) => {
   const teamsByJid = _collectTeams();
   const ownerDigits = new Set((config.ownerNumber || []).map(n => n.replace(/\D/g, '')).filter(Boolean));
-  const botDigits = _digits(sock.user?.id);
+  const botIdentity = _buildBotIdentity(sock);
   const now = Date.now();
 
   // Member-centric: identity → { jid, inactiveGroups[], roles[] }
@@ -588,7 +615,7 @@ const _scanAll = async (sock) => {
       for (const [jid, data] of Object.entries(inactive)) {
         rosterInactive++;
         const num = _digits(jid);
-        if (jid === sock.user?.id || (num && num === botDigits)) continue;
+        if (_isBotIdentity(jid, botIdentity)) continue;
         if (num && ownerDigits.has(num)) continue;
 
         // Member must still be in this group (bridge LID/PN via variants)
@@ -625,7 +652,7 @@ const _scanAll = async (sock) => {
   // Bounded growth: drop firstSeen entries unseen for 90 days
   kickSettings.pruneFirstSeen(now);
 
-  return { teamsByJid, participantsByGroup, inactiveByGroup, byMember, ownerDigits, botDigits, now, rosterInactive };
+  return { teamsByJid, participantsByGroup, inactiveByGroup, byMember, ownerDigits, botIdentity, now, rosterInactive };
 };
 
 // Members inactive in this group AND still on its roster — shared by the
@@ -649,7 +676,7 @@ const runInactiveCheck = async (sock) => {
   console.log('[INACTIVE-CHECK] Scanning all crew groups (cross-group)...');
 
   const scan = await _scanAll(sock);
-  const { teamsByJid, participantsByGroup, inactiveByGroup, byMember, ownerDigits, botDigits, now, rosterInactive } = scan;
+  const { teamsByJid, participantsByGroup, inactiveByGroup, byMember, ownerDigits, botIdentity, now, rosterInactive } = scan;
 
   // Flag every inactive member the moment they cross the window — kicks track
   // the inactivity clock, not the notice cooldown (notices only space out
@@ -679,7 +706,7 @@ const runInactiveCheck = async (sock) => {
   }
   if (newlyFlagged) _saveState();
 
-  const kicked = await _runKickPass(sock, teamsByJid, participantsByGroup, inactiveByGroup, ownerDigits, botDigits, now);
+  const kicked = await _runKickPass(sock, teamsByJid, participantsByGroup, inactiveByGroup, ownerDigits, botIdentity, now);
 
   // GROUP notices instead of cold DMs.
   // Cold DMs to non-contacts are WhatsApp's highest-risk pattern — they got the
@@ -773,8 +800,8 @@ const runInactiveCheck = async (sock) => {
 // messages.
 const runKickPreview = async (sock) => {
   const scan = await _scanAll(sock);
-  const { teamsByJid, participantsByGroup, inactiveByGroup, byMember, ownerDigits, botDigits, now, rosterInactive } = scan;
-  const due = _computeDueFlags(teamsByJid, participantsByGroup, inactiveByGroup, ownerDigits, botDigits, now);
+  const { teamsByJid, participantsByGroup, inactiveByGroup, byMember, ownerDigits, botIdentity, now, rosterInactive } = scan;
+  const due = _computeDueFlags(teamsByJid, participantsByGroup, inactiveByGroup, ownerDigits, botIdentity, now);
 
   const perGroup = [];
   for (const [groupJid, teamInfo] of teamsByJid) {
@@ -842,7 +869,7 @@ const getLiveGroupName = async (sock, groupJid) => {
 // them (same as the pass).
 const runGroupKick = async (sock, groupJid) => {
   const scan = await _scanAll(sock);
-  const { teamsByJid, participantsByGroup, inactiveByGroup, ownerDigits, botDigits, now } = scan;
+  const { teamsByJid, participantsByGroup, inactiveByGroup, ownerDigits, botIdentity, now } = scan;
 
   const teamInfo = teamsByJid.get(groupJid);
   if (!teamInfo) return { kicked: 0, due: 0, error: 'not a crew group anymore' };
@@ -850,7 +877,7 @@ const runGroupKick = async (sock, groupJid) => {
   const s = kickSettings.getEffective(groupJid);
   if (!s.enabled) return { kicked: 0, due: 0, error: 'auto-kick is disabled for this group' };
 
-  const due = _computeDueFlags(teamsByJid, participantsByGroup, inactiveByGroup, ownerDigits, botDigits, now)
+  const due = _computeDueFlags(teamsByJid, participantsByGroup, inactiveByGroup, ownerDigits, botIdentity, now)
     .filter(d => d.groupJid === groupJid);
   const eligible = due.filter(d => !d.reason);
 
@@ -998,4 +1025,5 @@ module.exports = {
   getKickStateSummary,
   isCrewGroupJid,
   purgeKickFlags,
+  _internals: { buildBotIdentity: _buildBotIdentity, isBotIdentity: _isBotIdentity },
 };
