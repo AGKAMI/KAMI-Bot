@@ -68,14 +68,15 @@ function jidsMatch(a, b) {
 // check below — KAMI sits in every team group and would otherwise get
 // "nothing to apply for" when testing the flow)
 function isOwnerNumber(jid) {
-  const digits = String(jid || '').split('@')[0].replace(/\D/g, '');
-  if (!digits) return false;
-  return (config.ownerNumber || []).some(o => {
-    let d = String(o).replace(/\D/g, '');
-    if (!d) return false;
-    if (d.startsWith('0')) d = (config.defaultCountryCode || '27') + d.slice(1);
-    return d === digits;
-  });
+  if (!jid) return false;
+  const candidates = new Set([String(jid)]);
+  try {
+    const normalized = normalizeJidWithLid(jid);
+    if (normalized) candidates.add(normalized);
+    for (const variant of buildComparableIds(jid)) candidates.add(String(variant));
+  } catch (_) {}
+  const numbers = new Set([...candidates].map(database.canonicalNumber).filter(Boolean));
+  return (config.ownerNumber || []).some(owner => numbers.has(database.canonicalNumber(owner)));
 }
 
 // Every team the applicant is already tied to:
@@ -89,69 +90,115 @@ async function getTakenTeams(sock, applicantJid) {
   const rosterTeams = new Set();
   const pendingTeams = new Set();
   const groupTeams = new Set();
-  if (!applicantJid) return { rosterTeams, pendingTeams, groupTeams };
+  const membershipUnknown = new Set();
+  if (!applicantJid) return { rosterTeams, pendingTeams, groupTeams, membershipUnknown };
 
   for (const [key, team] of Object.entries(config.crewTeams || {})) {
     if (key === 'SSGENERAL') continue;
 
-    // Roster check
-    const members = database.getCrewMembers(team.jid) || {};
-    for (const memberJid of Object.keys(members)) {
-      if (jidsMatch(memberJid, applicantJid)) { rosterTeams.add(key); break; }
-    }
-
-    // Pending application check
-    const apps = database.getApplicants(team.jid) || {};
-    for (const app of Object.values(apps)) {
-      if (app.status === 'pending' && jidsMatch(app.jid, applicantJid)) {
-        pendingTeams.add(key);
-        break;
+    try {
+      const members = database.getCrewMembers(team.jid) || {};
+      for (const memberJid of Object.keys(members)) {
+        if (jidsMatch(memberJid, applicantJid)) { rosterTeams.add(key); break; }
       }
+      const apps = database.getApplicants(team.jid) || {};
+      for (const app of Object.values(apps)) {
+        if (app.status === 'pending' && jidsMatch(app.jid, applicantJid)) {
+          pendingTeams.add(key);
+          break;
+        }
+      }
+    } catch (error) {
+      console.warn(`[START] Could not verify roster/application state for ${key}: ${error.message}`);
+      membershipUnknown.add(key);
     }
 
-    // WhatsApp group membership check (owner bypass — see isOwnerNumber)
-    if (!isOwnerNumber(applicantJid)) {
-      try {
-        const meta = sock ? await sock.groupMetadata(team.jid) : null;
-        if (meta?.participants?.some(p => jidsMatch(p.id, applicantJid) || jidsMatch(p.lid, applicantJid))) {
-          groupTeams.add(key);
-        }
-      } catch (e) { /* bot not in that group / network blip — skip the check */ }
+    // Never assume an owner is outside the groups. The old owner bypass hid
+    // this check, so owners who belonged to every team were offered every card.
+    // Metadata failure is unknown, not proof of non-membership.
+    try {
+      if (!sock || !team.jid) throw new Error('group metadata unavailable');
+      const meta = await sock.groupMetadata(team.jid);
+      if (!meta || !Array.isArray(meta.participants)) throw new Error('group roster unavailable');
+      if (meta.participants.some(p => jidsMatch(p.id || p.jid || p.participant, applicantJid) || jidsMatch(p.lid, applicantJid))) {
+        groupTeams.add(key);
+      }
+    } catch (error) {
+      console.warn(`[START] Could not verify group membership for ${key}: ${error.message}`);
+      membershipUnknown.add(key);
     }
   }
 
-  return { rosterTeams, pendingTeams, groupTeams };
+  return { rosterTeams, pendingTeams, groupTeams, membershipUnknown };
 }
 
-// Teams the applicant can still apply for, in card order
+// Teams the applicant can still apply for, in card order. Unknown state is
+// excluded: a failed roster lookup must never cause a duplicate invite/card.
 async function getAvailableTeams(sock, applicantJid) {
-  const { rosterTeams, pendingTeams, groupTeams } = await getTakenTeams(sock, applicantJid);
+  const { rosterTeams, pendingTeams, groupTeams, membershipUnknown } = await getTakenTeams(sock, applicantJid);
   const available = TEAM_ORDER.filter(k =>
-    !rosterTeams.has(k) && !pendingTeams.has(k) && !groupTeams.has(k));
-  return { available, rosterTeams, pendingTeams, groupTeams };
+    !rosterTeams.has(k) && !pendingTeams.has(k) && !groupTeams.has(k) && !membershipUnknown.has(k));
+  return { available, rosterTeams, pendingTeams, groupTeams, membershipUnknown };
 }
 
 // Send the team cards (filtered by the user's existing membership)
-async function sendTeamCards(sock, from, applicantJid) {
-  const { available, rosterTeams, pendingTeams, groupTeams } = await getAvailableTeams(sock, applicantJid);
+async function sendOwnerTeamStatus(sock, ownerJid) {
+  const { rosterTeams, pendingTeams, groupTeams, membershipUnknown } = await getTakenTeams(sock, ownerJid);
+  const allTeams = TEAM_ORDER.filter(key => config.crewTeams?.[key]);
+  const allGroupsConfirmed = allTeams.length > 0 && allTeams.every(key => groupTeams.has(key));
+  const lines = allTeams.map(key => {
+    const labels = [];
+    if (groupTeams.has(key)) labels.push('already in the group');
+    if (rosterTeams.has(key)) labels.push('on the roster');
+    if (pendingTeams.has(key)) labels.push('application pending');
+    if (membershipUnknown.has(key)) labels.push('membership could not be verified');
+    if (!labels.length) labels.push('not currently a member');
+    return `• *${config.crewTeams[key].name || key}* — ${labels.join('; ')}`;
+  });
+  const summary = allGroupsConfirmed
+    ? `You're already in every team group — no team cards or application DMs were sent.`
+    : `Owner account detected — no team cards, unblock notice, temporary DM access, or application form was sent.`;
+  const text =
+    `👑 *OWNER TEAM STATUS*\n\n${summary}` +
+    (lines.length ? `\n\n${lines.join('\n')}` : '') +
+    (membershipUnknown.size
+      ? `\n\n⚠️ Membership could not be verified for ${[...membershipUnknown].join(', ')}. Those teams were not treated as available.`
+      : '');
+  const dmJid = toDmJid(ownerJid);
+  await sock.sendMessage(dmJid, { text });
+  return { owner: true, allGroupsConfirmed, rosterTeams, pendingTeams, groupTeams, membershipUnknown };
+}
+
+async function sendTeamCards(sock, from, applicantJid, prepared = null) {
+  // Owner accounts are administrators, not applicants. Keep this guard here
+  // as well as in the button handlers so stale/forged flows cannot leak cards.
+  if (isOwnerNumber(applicantJid)) return sendOwnerTeamStatus(sock, applicantJid);
+
+  const { available, rosterTeams, pendingTeams, groupTeams, membershipUnknown } =
+    prepared || await getAvailableTeams(sock, applicantJid);
 
   if (available.length === 0) {
-    const inTeam = [...rosterTeams][0] || [...groupTeams][0];
     let why;
-    if (rosterTeams.size) {
-      why = `You're already part of *${config.crewTeams[inTeam].name}*\n\n` +
-            `Just hit up an admin if you want to move teams.`;
+    if (membershipUnknown.size) {
+      why = `I couldn't safely verify your membership/application status for *${[...membershipUnknown].join(', ')}*.\n\n` +
+        `No cards were sent for unverified teams. Ask an admin to check the roster, then try again.`;
+    } else if (rosterTeams.size || groupTeams.size) {
+      const already = [...new Set([...rosterTeams, ...groupTeams])].map(key => config.crewTeams[key]?.name || key);
+      why = `You're already in ${already.map(name => `*${name}*`).join(', ')}.\n\n` +
+        `Chat to an admin if you want to move teams.`;
     } else if (pendingTeams.size) {
-      why = `You've already got an application waiting.\n\nLet it get reviewed, or chat to an admin.`;
+      why = `You've already got applications waiting for *${[...pendingTeams].join(', ')}*.\n\n` +
+        `Let them get reviewed, or chat to an admin.`;
     } else {
-      why = `You're already chilling in the team groups.\n\nChat to an admin if you want to move teams.`;
+      why = `There are no verified teams available to apply for right now. Ask an admin to check the team setup.`;
     }
     await sock.sendMessage(from, {
       text: `\u{1F4CB} *SECURITY TEAMS*\n\n${why}`,
     });
-    return;
+    return { sent: 0, available: [], membershipUnknown };
   }
 
+  let sent = 0;
   for (const teamKey of available) {
     const imgPath = getTeamImage(teamKey);
     const team = config.crewTeams[teamKey];
@@ -175,14 +222,22 @@ async function sendTeamCards(sock, from, applicantJid) {
         buttons: [joinBtn],
         image: imageBuffer,
       });
+      sent++;
     } else {
       await sendButtons(sock, from, {
         text: caption,
         footer: config.botName || 'KAMI Bot',
         buttons: [joinBtn],
       });
+      sent++;
     }
   }
+  if (membershipUnknown.size) {
+    await sock.sendMessage(from, {
+      text: `⚠️ I couldn't verify membership for *${[...membershipUnknown].join(', ')}*, so those options were left out. Ask an admin to check them before trying again.`,
+    });
+  }
+  return { sent, available, membershipUnknown };
 }
 
 // Convert sender JID (may be LID) to a proper DM JID
@@ -219,6 +274,7 @@ async function sendConfirmation(sock, from, teamKey) {
 
 // The unblock notice sent to the applicant's DM BEFORE the team cards
 async function sendApplyDmNotice(sock, dmJid) {
+  if (isOwnerNumber(dmJid)) return false;
   await sendButtons(sock, dmJid, {
     text:
       `🔓 *UNBLOCKED — FOR NOW*\n\n` +
@@ -307,37 +363,43 @@ onButton('start:menu', async (sock, msg, from) => {
 
 // Apply -> send team cards via DM (not in group)
 onButton('start:apply', async (sock, msg, from, sender) => {
-  const isGroup = from.endsWith('@g.us');
-  
-  if (isGroup) {
-    // In group: tell user to check DMs (no @mention needed — bot is sending TO them)
-    await sock.sendMessage(from, {
-      text: `💬 _DM'd you the form, ${voice.mate()} — check your DMs_`,
-    }, { quoted: msg });
+  // Owner gets a private status summary, never the applicant flow.
+  if (isOwnerJid(msg, sender) || isOwnerNumber(sender)) {
+    await sendOwnerTeamStatus(sock, sender);
+    return;
   }
-  
-  // Unblock so DMs land + mark them temp-allowed (orders/apply only)
   const dmJid = toDmJid(sender);
-
-  // Owner bypass: owner has full access — no unblock check.
-  // NOTE: button handlers get (sock, msg, from, sender) — there is no `extra`
-  // here, so the owner test must be derived from msg/sender, not extra.isOwner.
-  if (isOwnerJid(msg, sender)) {
-    await sendTeamCards(sock, dmJid, sender);
+  // Preflight membership before changing block state or opening a temporary
+  // DM window. If all cards are filtered out (or verification is unavailable),
+  // send only the explanation — never claim that a form was DM'd.
+  const availability = await getAvailableTeams(sock, sender);
+  if (!availability.available.length) {
+    await sendTeamCards(sock, dmJid, sender, availability);
     return;
   }
 
-  // Unblock so DMs land + mark them temp-allowed (orders/apply only)
   try { await updateBlockStatusSafe(sock, dmJid, 'unblock'); } catch (e) {}
   const { allowTempDm } = require('../../handler');
   allowTempDm(dmJid);
   allowTempDm(sender);
 
-  // The unblock message — BEFORE the team cards
-  await sendApplyDmNotice(sock, dmJid);
-
-  console.log('[APPLY BTN] sender:', sender, '→ dmJid:', dmJid);
-  await sendTeamCards(sock, dmJid, sender);
+  try {
+    await sendApplyDmNotice(sock, dmJid);
+    const result = await sendTeamCards(sock, dmJid, sender, availability);
+    if (result?.sent > 0 && from.endsWith('@g.us')) {
+      await sock.sendMessage(from, {
+        text: `💬 _Team options DM'd — check your messages, ${voice.mate()}_`,
+      }, { quoted: msg });
+    }
+    if (!result?.sent) {
+      console.warn(`[START] No team cards were delivered to ${sender} after the availability check`);
+    }
+  } catch (error) {
+    console.error('[START] Team selection delivery failed:', error.message);
+    await sock.sendMessage(from, {
+      text: `❌ Couldn't deliver the team options. No application has been started — try again or ask an admin to check your DM settings.`,
+    }, { quoted: msg });
+  }
 });
 
 // Make Order -> send order menu to DM
@@ -402,6 +464,10 @@ onButton('start:order', async (sock, msg, from, sender) => {
 onButton('start:join:', async (sock, msg, from, sender, btnId) => {
   const teamKey = btnId.replace('start:join:', '');
   if (!config.crewTeams[teamKey]) return;
+  if (isOwnerJid(msg, sender) || isOwnerNumber(sender)) {
+    await sendOwnerTeamStatus(sock, sender);
+    return;
+  }
   const isGroup = from.endsWith('@g.us');
   
   if (isGroup) {
@@ -420,6 +486,10 @@ onButton('start:join:', async (sock, msg, from, sender, btnId) => {
 onButton('start:confirm:', async (sock, msg, from, sender, btnId) => {
   const teamKey = btnId.replace('start:confirm:', '');
   if (!config.crewTeams[teamKey]) return;
+  if (isOwnerJid(msg, sender) || isOwnerNumber(sender)) {
+    await sendOwnerTeamStatus(sock, sender);
+    return;
+  }
 
   const result = await createApplication(sock, sender, teamKey, {
     replyFn: (text) => sock.sendMessage(from, { text }, { quoted: msg }),
@@ -451,3 +521,5 @@ module.exports.toDmJid = toDmJid;
 module.exports.sendApplyDmNotice = sendApplyDmNotice;
 module.exports.getAvailableTeams = getAvailableTeams;
 module.exports.getTakenTeams = getTakenTeams;
+module.exports.isOwnerNumber = isOwnerNumber;
+module.exports.sendOwnerTeamStatus = sendOwnerTeamStatus;

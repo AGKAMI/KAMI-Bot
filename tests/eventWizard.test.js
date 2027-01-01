@@ -310,7 +310,11 @@ test('duration: 20:30 + 2hr preset → end 22:30, endAt stored, card shows range
   assert.strictEqual(ev.eventDate, cpmData.todayISO(), 'date defaults to today');
   assert.strictEqual(ev.endTime, '22:30');
   assert.strictEqual(ev.durationMins, 120);
-  assert.ok(ev.endAt > Date.now(), 'endAt in the future');
+  assert.strictEqual(
+    ev.endAt,
+    require('../utils/sast').epochOf(ev.eventDate, '22:30'),
+    'endAt matches the selected date and end time',
+  );
   assert.ok(ev.expiresAt, 'timed events keep the 48h window too');
   eventWizard.sessions.delete(s.nonce);
 });

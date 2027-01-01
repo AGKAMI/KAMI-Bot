@@ -58,3 +58,4 @@ session_backup/
 _repro.js
 check.js
 database/backups/
+__pycache__/

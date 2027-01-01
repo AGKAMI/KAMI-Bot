@@ -29,7 +29,7 @@ module.exports = {
 
       if (!resolved.jid) {
         return extra.reply(
-          `❌ ERROR\n\nTag someone or drop a number\n\nUsage: ${prefix}crew role @user|number <role>`
+          `❌ *ERROR*\n\nTag someone or drop a number\n\nUsage: ${prefix}crew role @user|number <role>`
         );
       }
 
@@ -44,7 +44,7 @@ module.exports = {
           try { database.removeCrewMember(extra.from, target); } catch (e) {}
           try { database.flushCrew(); } catch (e) {}
         }
-        return extra.reply(`❌ ERROR\n\n${mention(target)} isn't in this crew, hey`);
+        return extra.reply(`❌ *ERROR*\n\n${mention(target)} isn't in this crew, hey`);
       }
 
       // Verify they're actually in the WhatsApp group right now — a stale crew
@@ -54,12 +54,12 @@ module.exports = {
         console.log(`[CREW ROLE] clearing stale crew entry for ${target} in ${extra.from} (not in group)`);
         try { database.removeCrewMember(extra.from, target); } catch (e) {}
         try { database.flushCrew(); } catch (e) {}
-        return extra.reply(`❌ ERROR\n\n${mention(target)} isn't in this crew, hey`);
+        return extra.reply(`❌ *ERROR*\n\n${mention(target)} isn't in this crew, hey`);
       }
 
       const newRole = resolved.args.join(' ').trim().toLowerCase();
       if (!newRole) {
-        return extra.reply(`❌ ERROR\n\nGive me a role name`);
+        return extra.reply(`❌ *ERROR*\n\nGive me a role name`);
       }
 
       const oldRole = member.role;
@@ -68,7 +68,7 @@ module.exports = {
 
       await sock.sendMessage(extra.from, {
         text:
-          `✅ SUCCESS\n\n` +
+          `✅ *SUCCESS*\n\n` +
           (ownerVIP
             ? `👑 THE BOSS HAS SPOKEN 👑\n\n`
             : `🏷️ ROLE UPDATED\n\n`) +
@@ -80,7 +80,7 @@ module.exports = {
 
     } catch (error) {
       console.error('Crew role error:', error);
-      await extra.reply(`❌ ERROR\n\n${voice.openErr()} — couldn't set the role`);
+      await extra.reply(`❌ *ERROR*\n\n${voice.openErr()} — couldn't set the role`);
     }
   },
 };

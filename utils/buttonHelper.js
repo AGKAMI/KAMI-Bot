@@ -377,10 +377,17 @@ async function handleButtonResponse(sock, msg, isAdmin) {
       // Keys match via their colon-extended form: 'crew:accept' matches
       // 'crew:accept:123', 'cwiz:a:' matches 'cwiz:a:team:…'.
       let bestLen = -1;
+      let bestIsExplicitPrefix = false;
       for (const [key, hnd] of buttonHandlers) {
-        const prefix = key.endsWith(':') ? key : key + ':';
-        if (btnId.startsWith(prefix) && prefix.length > bestLen) {
+        const isExplicitPrefix = key.endsWith(':');
+        const prefix = isExplicitPrefix ? key : key + ':';
+        if (
+          btnId.startsWith(prefix) &&
+          (prefix.length > bestLen ||
+            (prefix.length === bestLen && isExplicitPrefix && !bestIsExplicitPrefix))
+        ) {
           bestLen = prefix.length;
+          bestIsExplicitPrefix = isExplicitPrefix;
           handler = hnd;
         }
       }

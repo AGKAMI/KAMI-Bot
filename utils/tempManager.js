@@ -12,6 +12,34 @@ const PROJECT_ROOT = process.cwd();
 
 // Centralized temp directory (relative to project root)
 const TEMP_DIR = path.join(PROJECT_ROOT, 'temp');
+const ACTIVE_TEMP_FILES = new Set();
+
+function normalizeTempPath(filePath) {
+  if (!filePath) return null;
+  const resolved = path.resolve(filePath);
+  const root = path.resolve(TEMP_DIR);
+  return resolved.startsWith(root + path.sep) ? resolved : null;
+}
+
+/** Mark owned temp files as in-use so global age/size cleanup cannot unlink them. */
+function registerTempFiles(filePaths) {
+  for (const filePath of (Array.isArray(filePaths) ? filePaths : [filePaths])) {
+    const resolved = normalizeTempPath(filePath);
+    if (resolved) ACTIVE_TEMP_FILES.add(resolved);
+  }
+}
+
+function unregisterTempFiles(filePaths) {
+  for (const filePath of (Array.isArray(filePaths) ? filePaths : [filePaths])) {
+    const resolved = normalizeTempPath(filePath);
+    if (resolved) ACTIVE_TEMP_FILES.delete(resolved);
+  }
+}
+
+function isTempFileActive(filePath) {
+  const resolved = normalizeTempPath(filePath);
+  return resolved !== null && ACTIVE_TEMP_FILES.has(resolved);
+}
 
 /**
  * Initialize temp directory system
@@ -72,6 +100,7 @@ function createTempFilePath(prefix = 'temp', extension = 'tmp') {
  * @returns {boolean} True if deleted successfully, false otherwise
  */
 function deleteTempFile(filePath) {
+  unregisterTempFiles(filePath);
   try {
     if (filePath && fs.existsSync(filePath)) {
       // Only delete files in our temp directory for safety
@@ -111,6 +140,9 @@ module.exports = {
   createTempFilePath,
   deleteTempFile,
   deleteTempFiles,
+  registerTempFiles,
+  unregisterTempFiles,
+  isTempFileActive,
   TEMP_DIR
 };
 

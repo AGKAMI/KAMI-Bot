@@ -33,7 +33,7 @@ module.exports = {
         if (await openPicker(sock, msg, extra.from, 'warn', { groupMetadata: extra.groupMetadata })) return;
         extra.fail();
         return extra.reply(
-          `❌ ERROR\n\n` +
+          `❌ *ERROR*\n\n` +
           `Tag, reply, or drop a number\n\n` +
           `Usage:\n` +
           `• ${prefix}warn @user breaking rules\n` +
@@ -50,7 +50,7 @@ module.exports = {
         if (!isInGroup) {
           extra.fail();
           return extra.reply(
-            `❌ ERROR\n\n` +
+            `❌ *ERROR*\n\n` +
             `${mention(target)} isn't in this group`
           );
         }
@@ -117,7 +117,7 @@ module.exports = {
               extra.fail();
               return await sock.sendMessage(extra.from, {
                 text:
-                  `❌ ERROR\n\n` +
+                  `❌ *ERROR*\n\n` +
                   `Couldn't kick — ${kickOutcome.error || 'not admin / not in group'}\n\n` +
                   `_They hit the warning limit — kick them manually, shame_`,
                 mentions: [target]
@@ -125,7 +125,7 @@ module.exports = {
             }
             await sock.sendMessage(extra.from, {
               text:
-                `✅ SUCCESS\n\n` +
+                `✅ *SUCCESS*\n\n` +
                 `🔨 KICKED\n\n` +
                 `${mention(target)} is out — too many warnings\n\n` +
                 `_${voice.react('ok')}_`,
@@ -134,7 +134,7 @@ module.exports = {
           } catch (e) {
             extra.fail();
             await extra.reply(
-              `❌ ERROR\n\n` +
+              `❌ *ERROR*\n\n` +
               `Couldn't remove them — check if I'm admin`
             );
           }
@@ -158,7 +158,7 @@ module.exports = {
       console.error('[WARN] Error:', error);
       extra.fail();
       await extra.reply(
-        `❌ ERROR\n\n` +
+        `❌ *ERROR*\n\n` +
         `Couldn't warn — ${error.message || 'Unknown error'}`
       );
     }
@@ -174,7 +174,7 @@ onButton('admin:undowarn', async (sock, msg, from, sender, btnId) => {
     database.removeWarning(from, target);
     await sock.sendMessage(from, {
       text:
-        `✅ SUCCESS\n\n` +
+        `✅ *SUCCESS*\n\n` +
         `↩️ WARNING REMOVED\n\n` +
         `${mention(target)} is cleared of their last warning\n\n` +
         `_${voice.react('ok')}_`,
@@ -184,7 +184,7 @@ onButton('admin:undowarn', async (sock, msg, from, sender, btnId) => {
     console.error('[UNDOWARN] Error:', e.message);
     await sock.sendMessage(from, {
       text:
-        `❌ ERROR\n\n` +
+        `❌ *ERROR*\n\n` +
         `Couldn't remove warning — ${e.message || 'Unknown error'}`,
     }, { quoted: msg });
   }
@@ -204,7 +204,7 @@ onButton('admin:kick', async (sock, msg, from, sender, btnId) => {
       if (!isInGroup) {
         return await sock.sendMessage(from, {
           text:
-            `❌ ERROR\n\n` +
+            `❌ *ERROR*\n\n` +
             `${mention(target)} isn't in this group`,
           mentions: [target],
         }, { quoted: msg });
@@ -238,13 +238,13 @@ onButton('admin:kick', async (sock, msg, from, sender, btnId) => {
     if (!kickOutcome.ok) {
       return await sock.sendMessage(from, {
         text:
-          `❌ ERROR\n\n` +
+          `❌ *ERROR*\n\n` +
           `Couldn't kick — ${kickOutcome.error || 'not admin / not in group'}`,
       }, { quoted: msg });
     }
     await sock.sendMessage(from, {
       text:
-        `✅ SUCCESS\n\n` +
+        `✅ *SUCCESS*\n\n` +
         `🔨 KICKED\n\n` +
         `${mention(target)} is out of the group now\n\n` +
         `_${voice.react('ok')}_`,
@@ -255,7 +255,7 @@ onButton('admin:kick', async (sock, msg, from, sender, btnId) => {
     console.error('[KICK BTN] Error:', e.message);
     await sock.sendMessage(from, {
       text:
-        `❌ ERROR\n\n` +
+        `❌ *ERROR*\n\n` +
         `Couldn't kick — ${e.message || 'Unknown error'}`,
     }, { quoted: msg });
   }

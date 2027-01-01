@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Crew Apply Command — start a crew application.
  * Owner shortcut: .apply <reply|@mention|number> (no team) — DMs that person
  * the team selection, exactly like .start â†’ "Apply for Security Team".
@@ -51,16 +51,16 @@ module.exports = {
         // A typed PHONE that resolves to the bot gets a real answer instead.
         if (target.jid && isSelfJid(sock, target.jid)) {
           if (target.method === 'phone') {
-            return extra.reply(`❌ ERROR\n\nThat's this bot's own number — can't invite it, hey`);
+            return extra.reply(`❌ *ERROR*\n\nThat's this bot's own number — can't invite it, hey`);
           }
           target.jid = null;
         }
 
         if (target.jid) {
-          if (extra.isOwner) return sendTeamSelection(sock, msg, extra, target);
+          if (extra.isOwner || isOwnerJid(msg, sender)) return sendTeamSelection(sock, msg, extra, target);
           extra.deny && extra.deny('team selection is owner-only');
           return extra.reply(
-            `❌ ERROR\n\nProvide a team — only KAMI can drop the team selection on its own\n\n` +
+            `❌ *ERROR*\n\nProvide a team — only KAMI can drop the team selection on its own\n\n` +
             `Usage:\n` +
             `• \`${prefix}apply <team> @user\` — apply for someone\n` +
             `• \`${prefix}crew apply <team>\` — apply for yourself\n\n` +
@@ -76,7 +76,7 @@ module.exports = {
         if (phoneInText) {
           const jid = phoneToJid(phoneInText[0]);
           if (jid && !isSelfJid(sock, jid)) {
-            if (extra.isOwner) {
+            if (extra.isOwner || isOwnerJid(msg, sender)) {
               return sendTeamSelection(sock, msg, extra, { jid, args: [], method: 'phone-fallback' });
             }
           }
@@ -87,7 +87,7 @@ module.exports = {
 
         if (target.error === 'invalid_phone') {
           return extra.reply(
-            `❌ ERROR\n\nThat number doesn't look valid hey\n\n` +
+            `❌ *ERROR*\n\nThat number doesn't look valid hey\n\n` +
             `Tip: any format works — \`${prefix}apply 083 388 2383\``
           );
         }
@@ -102,7 +102,7 @@ module.exports = {
       // typed PHONE that resolves to the bot gets a real answer instead.
       if (resolved.jid && isSelfJid(sock, resolved.jid)) {
         if (resolved.method === 'phone') {
-          return extra.reply(`❌ ERROR\n\nThat's this bot's own number — can't apply for it, hey`);
+          return extra.reply(`❌ *ERROR*\n\nThat's this bot's own number — can't apply for it, hey`);
         }
         resolved.jid = null;
       }
@@ -114,7 +114,7 @@ module.exports = {
       if (!resolved.jid) {
         if (resolved.error === 'invalid_phone') {
           return extra.reply(
-            `❌ ERROR\n\nThat number doesn't look valid hey\n\n` +
+            `❌ *ERROR*\n\nThat number doesn't look valid hey\n\n` +
             `Tip: any format works — \`${prefix}apply ${first} 082 123 4567\``
           );
         }
@@ -122,14 +122,14 @@ module.exports = {
         if (/\d{6,}/.test(leftover)) {
           console.log('[APPLY] unresolved phone target:', JSON.stringify(resolved.args));
           return extra.reply(
-            `❌ ERROR\n\nCouldn't read that number hey — try typing it clean\n\n` +
+            `❌ *ERROR*\n\nCouldn't read that number hey — try typing it clean\n\n` +
             `Any format works: \`${prefix}apply ${first} +27 82 123 4567\``
           );
         }
         if (leftover.trim()) {
           console.log('[APPLY] unresolved target tokens:', JSON.stringify(resolved.args));
           return extra.reply(
-            `❌ ERROR\n\nCouldn't read that as a person, hey\n\n` +
+            `❌ *ERROR*\n\nCouldn't read that as a person, hey\n\n` +
             `Use @mention, a reply, or a number — or just \`${prefix}apply ${first}\` to do it yourself`
           );
         }
@@ -143,7 +143,7 @@ module.exports = {
       // (this block used to fire for it, making every self-apply reply an error).
       if (!resolved.jid && ((resolved.args || []).join(' ').trim() || resolved.error)) {
         return extra.reply(
-          `❌ ERROR\n\nCouldn't work out who you meant to apply for.\n\n` +
+          `❌ *ERROR*\n\nCouldn't work out who you meant to apply for.\n\n` +
           `Use \`${prefix}apply <team> @user\`, \`${prefix}apply <team> <number>\`, ` +
           `or just \`${prefix}apply <team>\` to apply yourself.`
         );
@@ -160,6 +160,13 @@ module.exports = {
         // Applying for yourself
         const sender = msg.key.participant || msg.key.remoteJid;
         applicantJid = sender.includes('@g.us') ? (msg.key.participant || extra.sender) : sender;
+      }
+
+      // Never run the applicant flow for an owner account, even if the owner
+      // manually types a team-specific command instead of tapping a card.
+      const startFlow = require('../general/start');
+      if (!applyingForSomeone && startFlow.isOwnerNumber(applicantJid)) {
+        return startFlow.sendOwnerTeamStatus(sock, applicantJid);
       }
 
       const teamGroupJid = config.crewTeams[teamKey].jid;
@@ -205,7 +212,7 @@ module.exports = {
       console.error('Crew apply error:', error);
       try { logError(error, { command: 'apply', step: 'execute', jid: sender, from, inputArgs: JSON.stringify(rawArgs) }); } catch (e) {}
       extra.fail && extra.fail(error.message || error);
-      await extra.reply(`❌ ERROR\n\n${voice.openErr()} — couldn't kick it off, shame (${error.message || 'unknown'})`);
+      await extra.reply(`❌ *ERROR*\n\n${voice.openErr()} — couldn't kick it off, shame (${error.message || 'unknown'})`);
     }
   },
 };
@@ -223,7 +230,7 @@ function isSelfJid(sock, jid) {
 
 function applyUsage(prefix) {
   return (
-    `❌ ERROR\n\nProvide a team or a target\n\n` +
+    `❌ *ERROR*\n\nProvide a team or a target\n\n` +
     `Usage:\n` +
     `• \`${prefix}apply <team>\` — apply for yourself\n` +
     `• \`${prefix}apply <team> @user\` — apply for someone\n` +
@@ -237,12 +244,19 @@ function applyUsage(prefix) {
 // as .start â†’ "Apply for Security Team" (unblock notice â†’ team cards).
 // Their pick runs the normal start:join â†’ start:confirm â†’ form wizard.
 async function sendTeamSelection(sock, msg, extra, resolved) {
-  const { sendTeamCards, toDmJid, sendApplyDmNotice, getAvailableTeams } = require('../general/start');
+  const { sendTeamCards, toDmJid, sendApplyDmNotice, getAvailableTeams, isOwnerNumber, sendOwnerTeamStatus } = require('../general/start');
   const { allowTempDm } = require('../../handler');
   const { updateBlockStatusSafe } = require('../../utils/jidHelper');
   const prefix = config.prefix || '.';
 
   const targetJid = resolved.jid;
+
+  // The owner is never an applicant or an invite target. Do not unblock,
+  // temp-allow, send the restriction notice, or send their own team cards.
+  if (isOwnerNumber(targetJid)) {
+    console.log('[APPLY-INVITE] owner target suppressed:', targetJid);
+    return sendOwnerTeamStatus(sock, targetJid);
+  }
 
   let dmJid;
   try {
@@ -251,7 +265,7 @@ async function sendTeamSelection(sock, msg, extra, resolved) {
     console.error('[APPLY-INVITE] toDmJid failed:', e.message);
     extra.fail && extra.fail(e.message);
     return sock.sendMessage(extra.from, {
-      text: `❌ ERROR\n\nCouldn't work out ${mention(targetJid)}'s DM number — try again\n\n` +
+      text: `❌ *ERROR*\n\nCouldn't work out ${mention(targetJid)}'s DM number — try again\n\n` +
             `_Check the number and try again, shame_`,
       mentions: [targetJid],
     }, { quoted: msg });
@@ -260,7 +274,7 @@ async function sendTeamSelection(sock, msg, extra, resolved) {
   // Check the team DB + group rosters FIRST — if there's nothing left for
   // them to apply for, don't unblock them or drop a confusing "UNBLOCKED"
   // notice in their DMs. Tell the owner what's what instead.
-  const { available, rosterTeams, pendingTeams, groupTeams } = await getAvailableTeams(sock, targetJid);
+  const { available, rosterTeams, pendingTeams, groupTeams, membershipUnknown } = await getAvailableTeams(sock, targetJid);
   if (available.length === 0) {
     const teamList = (set) => [...set].map(k => getTeamDisplayName(k)).join(', ');
     let why;
@@ -268,6 +282,8 @@ async function sendTeamSelection(sock, msg, extra, resolved) {
       why = `They're already in *${teamList(rosterTeams)}*`;
     } else if (pendingTeams.size) {
       why = `They've already got applications waiting: *${teamList(pendingTeams)}*`;
+    } else if (membershipUnknown.size) {
+      why = `Membership could not be verified for *${teamList(membershipUnknown)}*`;
     } else {
       why = `They're already sitting in all the team groups`;
     }
@@ -307,7 +323,7 @@ async function sendTeamSelection(sock, msg, extra, resolved) {
     console.error('[APPLY-INVITE] DM chain failed:', dmErr.message);
     extra.fail && extra.fail(dmErr.message);
     return sock.sendMessage(extra.from, {
-      text: `❌ ERROR\n\nCouldn't DM ${mention(targetJid)} the team cards — ${dmErr.message}\n\n` +
+      text: `❌ *ERROR*\n\nCouldn't DM ${mention(targetJid)} the team cards — ${dmErr.message}\n\n` +
             `Likely one of:\n` +
             `• They blocked the bot\n` +
             `• Privacy settings are stopping DMs\n` +

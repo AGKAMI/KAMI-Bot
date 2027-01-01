@@ -15,6 +15,7 @@ const execFilePromise = util.promisify(execFile);
 const config = require('../../config');
 const { bold, italic, pick, SLANG, voice } = require('../../utils/format');
 const { withTimeout } = require('../../utils/withTimeout');
+const { resolveYtDlpPath } = require('../../utils/ytDlp');
 
 // Hard ceilings — see utils/withTimeout.js for why (frozen-⬇️ bug).
 // Method 1 sends by URL, which Baileys fetches itself with no timeout.
@@ -65,9 +66,7 @@ async function downloadToTempFile(remoteUrl) {
   return { path: tmpPath, size: written };
 }
 
-// Repo-shipped yt-dlp binary (bin/yt-dlp) preferred, then config path, then bare command
-const repoYtDlp = path.join(__dirname, '..', '..', 'bin', 'yt-dlp');
-const ytDlpCmd = fs.existsSync(repoYtDlp) ? repoYtDlp : (config.ytDlpPath || 'yt-dlp');
+const ytDlpCmd = resolveYtDlpPath();
 
 const processedMessages = new Map(); // id → timestamp
 

@@ -40,7 +40,7 @@ module.exports = {
       if (!teamKey || !config.crewTeams[teamKey]) {
         extra.fail();
         return extra.reply(
-          `❌ ERROR\n\nGive a valid team\n\n` +
+          `❌ *ERROR*\n\nGive a valid team\n\n` +
           `Teams: ${Object.keys(config.crewTeams).filter(k => k !== 'SSGENERAL').join(', ')}`
         );
       }

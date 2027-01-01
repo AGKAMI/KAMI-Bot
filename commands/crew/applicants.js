@@ -33,7 +33,7 @@ module.exports = {
 
       if (!extra.isOwner && !isGroupAdmin && !database.isTeamAdmin(extra.sender)) {
         return extra.reply(
-          `❌ ERROR\n\n` +
+          `❌ *ERROR*\n\n` +
           `Eish, only admins can check applications`
         );
       }
@@ -65,7 +65,7 @@ module.exports = {
         const teamArg = (args[0] || '').toUpperCase();
         if (!teamArg) {
           return extra.reply(
-            `❌ ERROR\n\n` +
+            `❌ *ERROR*\n\n` +
             `Specify a team\n\n` +
             `Usage: \`${prefix}crew applicants <team>\`\n` +
             `Teams: ${Object.keys(TEAMS).join(', ')}`
@@ -75,7 +75,7 @@ module.exports = {
         const resolved = database.resolveTeamWithConfig(teamArg);
         if (!resolved) {
           return extra.reply(
-            `❌ ERROR\n\n` +
+            `❌ *ERROR*\n\n` +
             `Unknown team: ${teamArg}\n\n` +
             `Teams: ${Object.keys(TEAMS).join(', ')}`
           );
@@ -167,7 +167,7 @@ module.exports = {
     } catch (error) {
       console.error('Crew applicants error:', error);
       await extra.reply(
-        `❌ ERROR\n\n` +
+        `❌ *ERROR*\n\n` +
         `${voice.openErr()} — couldn't load applicants`
       );
     }

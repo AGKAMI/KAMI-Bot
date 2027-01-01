@@ -67,7 +67,7 @@ module.exports = {
     } catch (error) {
       console.error('Settings error:', error);
       extra.fail();
-      await extra.reply(`❌ ERROR\n\n${voice.openErr()} — try again`);
+      await extra.reply(`❌ *ERROR*\n\n${voice.openErr()} — try again`);
     }
   },
 };

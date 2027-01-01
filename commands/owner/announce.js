@@ -270,11 +270,11 @@ module.exports = {
 
   const prefix = config.prefix || '.';
     try {
-      // ── Permission: owner or team admin ────────────────────
-      if (!extra.isOwner && !database.isTeamAdmin(extra.sender)) {
+      // ── Permission: owner only ─────────────────────────────
+      if (!extra.isOwner) {
         extra.fail();
         return extra.reply(
-          `❌ ERROR\n\nOnly the owner or team admins can use this, hey`
+          `❌ *ERROR*\n\nThis command is for the owner only, chommie`
         );
       }
 
@@ -284,7 +284,7 @@ module.exports = {
       if (!quoted) {
         extra.fail();
         return extra.reply(
-          `❌ ERROR\n\nReply to a message if you want it announced\n\n` +
+          `❌ *ERROR*\n\nReply to a message if you want it announced\n\n` +
           `Usage:\n` +
           `• \`${prefix}announce\` — community + SS crew group + newsletter\n` +
           `• \`${prefix}announce ss\` — community + all SS crew + newsletter\n` +
@@ -297,7 +297,7 @@ module.exports = {
       if (mode && !['all', 'ss'].includes(mode)) {
         extra.fail();
         return extra.reply(
-          `❌ ERROR\n\nUnknown mode: ${mode}\n\n` +
+          `❌ *ERROR*\n\nUnknown mode: ${mode}\n\n` +
           `Use: \`${prefix}announce\`, \`${prefix}announce ss\`, or \`${prefix}announce all\``
         );
       }
@@ -312,7 +312,7 @@ module.exports = {
       if (!type) {
         extra.fail();
         return extra.reply(
-          `❌ ERROR\n\nThat message type won't work, ${voice.tag('err')}\n` +
+          `❌ *ERROR*\n\nThat message type won't work, ${voice.tag('err')}\n` +
           `I can push: text, photo, video, document, audio, sticker`
         );
       }
@@ -340,7 +340,7 @@ module.exports = {
         if (limitMb && mediaMb > limitMb) {
           extra.fail();
           return extra.reply(
-            `❌ ERROR\n\nThat ${type} is ${mediaMb.toFixed(0)} MB — over my ${limitMb} MB announce limit, ${voice.tag('err')}\n` +
+            `❌ *ERROR*\n\nThat ${type} is ${mediaMb.toFixed(0)} MB — over my ${limitMb} MB announce limit, ${voice.tag('err')}\n` +
             `Send it as a link instead`
           );
         }
@@ -362,7 +362,7 @@ module.exports = {
         if (!mediaBuffer && type !== 'sticker') {
           extra.fail();
           return extra.reply(
-            `❌ ERROR\n\nCouldn't grab the media, ${voice.tag('err')}\nTry a different message`
+            `❌ *ERROR*\n\nCouldn't grab the media, ${voice.tag('err')}\nTry a different message`
           );
         }
       }
@@ -417,7 +417,7 @@ module.exports = {
     } catch (error) {
       console.error('Announce error:', error);
       extra.fail();
-      await extra.reply(`❌ ERROR\n\n${voice.openErr()} — try again`);
+      await extra.reply(`❌ *ERROR*\n\n${voice.openErr()} — try again`);
     }
   },
 };

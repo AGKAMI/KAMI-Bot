@@ -133,7 +133,7 @@ const buildDashboardText = (scope, label) => {
     `----------`,
     `Status: ${s.enabled ? '✅ enabled' : '🔕 disabled'}`,
     `⏳ Inactive window: *${kickSettings.fmtDuration(s.inactiveWindow)}*`,
-    `⏰ Grace after flag: *${s.gracePeriod ? kickSettings.fmtDuration(s.gracePeriod) : 'instant (next scan)'}*`,
+    `⏰ Grace after delivered notice: *${s.gracePeriod ? kickSettings.fmtDuration(s.gracePeriod) : 'instant after notice'}*`,
     `💬 Min messages in window: *${s.minMessages}*`,
     `🔁 Notice cooldown: *${kickSettings.fmtDuration(s.noticeCooldown)}*`,
     `🛡️ Kick cap: *${s.maxKicksPerCycle}* per cycle`,
@@ -255,7 +255,7 @@ const buildGroupScreenText = (name, g, eff) => {
     `🔍 *${name}*`,
     `----------`,
     `Status: ${g.enabled ? '✅ enabled' : '🔕 disabled'}`,
-    `⏳ Window *${kickSettings.fmtDuration(eff.inactiveWindow)}* · grace *${eff.gracePeriod ? kickSettings.fmtDuration(eff.gracePeriod) : 'instant'}* · min *${eff.minMessages}* msg · cap *${g.cap}*/cycle`,
+    `⏳ Window *${kickSettings.fmtDuration(eff.inactiveWindow)}* · grace after notice *${eff.gracePeriod ? kickSettings.fmtDuration(eff.gracePeriod) : 'instant'}* · min *${eff.minMessages}* msg · cap *${g.cap}*/cycle`,
     ``,
     `👥 Inactive: *${g.inactiveCount}* · flagged: *${g.flaggedCount}* · due now: *${g.dueCount}* · kicks: *${g.kickCount}*`,
   ];

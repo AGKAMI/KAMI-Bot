@@ -33,7 +33,7 @@ module.exports = {
 
       if (!extra.isOwner && !isGroupAdmin && !database.isTeamAdmin(extra.sender)) {
         return extra.reply(
-          `❌ ERROR\n\nEish, only admins can see applications`
+          `❌ *ERROR*\n\nEish, only admins can see applications`
         );
       }
 
@@ -131,7 +131,7 @@ module.exports = {
     } catch (error) {
       console.error('Crew pending error:', error);
       await extra.reply(
-        `❌ ERROR\n\n${voice.openErr()} — couldn't pull the pending ones`
+        `❌ *ERROR*\n\n${voice.openErr()} — couldn't pull the pending ones`
       );
     }
   },

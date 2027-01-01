@@ -52,12 +52,12 @@ module.exports = {
         const rawArg = args.join(' ');
         if (rawArg && /\d/.test(rawArg)) {
           target = parseNumber(rawArg);
-          if (!target) { extra.fail(); return extra.reply(`❌ ERROR\n\n_Invalid number_`); }
+          if (!target) { extra.fail(); return extra.reply(`❌ *ERROR*\n\n_Invalid number_`); }
         } else {
           const { openPicker } = require('../../utils/memberPicker');
           if (await openPicker(sock, msg, extra.from, 'ban', { groupMetadata: extra.groupMetadata })) return;
           extra.fail();
-          return extra.reply(`❌ ERROR\n\n_Tag, reply, or drop a number_\n\n_Example: ${prefix}ban 27833882383_`);
+          return extra.reply(`❌ *ERROR*\n\n_Tag, reply, or drop a number_\n\n_Example: ${prefix}ban 27833882383_`);
         }
       }
 
@@ -65,11 +65,11 @@ module.exports = {
       const ownerNums = (config.ownerNumber || []).map(n => n.replace(/\D/g, ''));
       if (ownerNums.includes(targetNum)) {
         extra.fail();
-        return extra.reply(`❌ ERROR\n\n_Can't ban the owner_`);
+        return extra.reply(`❌ *ERROR*\n\n_Can't ban the owner_`);
       }
       if (target === sender) {
         extra.fail();
-        return extra.reply(`❌ ERROR\n\n_Can't ban yourself_`);
+        return extra.reply(`❌ *ERROR*\n\n_Can't ban yourself_`);
       }
 
       // Send ban message first (before block so it delivers)
@@ -91,7 +91,7 @@ module.exports = {
       // Confirm in chat
       await sendButtons(sock, from, {
         text:
-          `✅ SUCCESS\n\n` +
+          `✅ *SUCCESS*\n\n` +
           `🔨 BANNED\n\n` +
           `${mention(target)} has been banned\n\n` +
           `_${voice.react('ok')}_`,
@@ -104,7 +104,7 @@ module.exports = {
 
     } catch (error) {
       extra.fail();
-      await extra.reply(`❌ ERROR\n\n_try again_`);
+      await extra.reply(`❌ *ERROR*\n\n_try again_`);
     }
   }
 };
@@ -138,7 +138,7 @@ onButton('admin:unban', async (sock, msg, from, sender, btnId) => {
     await updateBlockStatusSafe(sock, target, 'unblock');
     await sock.sendMessage(from, {
       text:
-        `✅ SUCCESS\n\n` +
+        `✅ *SUCCESS*\n\n` +
         `♻️ UNBANNED\n\n` +
         `${mention(target)} has been unbanned\n\n` +
         `_${voice.react('ok')}_`,
@@ -148,7 +148,7 @@ onButton('admin:unban', async (sock, msg, from, sender, btnId) => {
     console.error('[UNBAN BTN] Error:', e.message);
     await sock.sendMessage(from, {
       text:
-        `❌ ERROR\n\n` +
+        `❌ *ERROR*\n\n` +
         `Couldn't unban — ${e.message || 'Unknown error'}`,
     }, { quoted: msg });
   }

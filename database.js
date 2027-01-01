@@ -438,7 +438,24 @@ const isTeamAdmin = (jid) => {
 
 // ==================== Crew Functions ====================
 
-const getCrew = () => readDB(CREW_DB);
+const getCrew = () => {
+  const crew = readDB(CREW_DB);
+  // A valid JSON file containing `null` (or another non-object value) is
+  // still unusable as the crew store. Recover with an empty root instead
+  // of letting every crew command crash while reading `.groups`.
+  if (!crew || typeof crew !== 'object' || Array.isArray(crew)) {
+    const recovered = { groups: {}, teamMap: {} };
+    writeDB(CREW_DB, recovered);
+    return recovered;
+  }
+  if (!crew.groups || typeof crew.groups !== 'object' || Array.isArray(crew.groups)) {
+    crew.groups = {};
+  }
+  if (!crew.teamMap || typeof crew.teamMap !== 'object' || Array.isArray(crew.teamMap)) {
+    crew.teamMap = {};
+  }
+  return crew;
+};
 
 const updateCrew = (data) => writeDB(CREW_DB, data);
 
@@ -606,6 +623,7 @@ const getCrewEvent = (groupJid, eventId) => {
 // 'upcoming'.
 const getCrewEvents = (groupJid) => {
   const team = getTeam(groupJid);
+  if (!team) return {};
   const events = team.events || {};
   const now = Date.now();
   let flipped = false;
@@ -1120,7 +1138,7 @@ const getCustomRoles = (groupJid) => {
 
   // 2. Fall back to teamMap roles
   const team = getTeam(groupJid);
-  if (team.roles && team.roles.length > 0) {
+  if (team?.roles && team.roles.length > 0) {
     return team.roles;
   }
 
@@ -1268,13 +1286,18 @@ const _findProtectionEntry = (groupJid, memberJid, dbName) => {
   return null;
 };
 
-const getKickAttempts = (groupJid, memberJid) => {
+const _kickActorKey = (actorJid) => _normalizeJid(actorJid) || 'unknown';
+
+const getKickAttempts = (groupJid, memberJid, actorJid = null) => {
   const entry = _findProtectionEntry(groupJid, memberJid, OWNER_PROMOTED_DB)
     || _findProtectionEntry(groupJid, memberJid, OWNER_ADDED_DB);
-  return entry ? (entry.val.kickAttempts || 0) : 0;
+  if (!entry) return 0;
+  return actorJid
+    ? (entry.val.kickAttemptsByActor?.[_kickActorKey(actorJid)] || 0)
+    : (entry.val.kickAttempts || 0);
 };
 
-const incrementKickAttempts = (groupJid, memberJid) => {
+const incrementKickAttempts = (groupJid, memberJid, actorJid = null) => {
   let entry = _findProtectionEntry(groupJid, memberJid, OWNER_PROMOTED_DB);
   let dbName = OWNER_PROMOTED_DB;
   if (!entry) {
@@ -1282,16 +1305,28 @@ const incrementKickAttempts = (groupJid, memberJid) => {
     dbName = OWNER_ADDED_DB;
   }
   if (!entry) return 0;
+  if (actorJid) {
+    const actorKey = _kickActorKey(actorJid);
+    if (!entry.val.kickAttemptsByActor) entry.val.kickAttemptsByActor = {};
+    entry.val.kickAttemptsByActor[actorKey] = (entry.val.kickAttemptsByActor[actorKey] || 0) + 1;
+    writeDB(dbName, entry.data);
+    return entry.val.kickAttemptsByActor[actorKey];
+  }
   entry.val.kickAttempts = (entry.val.kickAttempts || 0) + 1;
   writeDB(dbName, entry.data);
   return entry.val.kickAttempts;
 };
 
-const resetKickAttempts = (groupJid, memberJid) => {
+const resetKickAttempts = (groupJid, memberJid, actorJid = null) => {
   for (const dbName of [OWNER_PROMOTED_DB, OWNER_ADDED_DB]) {
     const entry = _findProtectionEntry(groupJid, memberJid, dbName);
     if (entry) {
-      entry.val.kickAttempts = 0;
+      if (actorJid) {
+        if (entry.val.kickAttemptsByActor) delete entry.val.kickAttemptsByActor[_kickActorKey(actorJid)];
+      } else {
+        entry.val.kickAttempts = 0;
+        entry.val.kickAttemptsByActor = {};
+      }
       writeDB(dbName, entry.data);
     }
   }
@@ -1470,42 +1505,26 @@ const setPrefix = (newPrefix) => {
 
 // ── Member Lifecycle ──────────────────────────────────────
 
-// Get activity stats for a member in a group
+// Get activity stats for a member in a group. Group messages can be keyed by
+// PN or LID depending on the WhatsApp event; aggregate all comparable IDs so
+// a roster PN doesn't falsely show "never — 0 msgs" when stats were stored as LID.
 const getMemberActivity = (groupJid, memberJid) => {
   const statsPath = path.join(DB_PATH, 'groupStats.json');
   let stats;
   try {
     stats = JSON.parse(fs.readFileSync(statsPath, 'utf8'));
   } catch {
-    return { totalMessages: 0, daysActive: 0, lastActive: null, avgPerDay: 0 };
+    return { totalMessages: 0, daysActive: 0, lastActive: null, firstActive: null, avgPerDay: 0 };
   }
 
   const groupStats = stats[groupJid];
-  if (!groupStats) return { totalMessages: 0, daysActive: 0, lastActive: null, avgPerDay: 0 };
+  if (!groupStats) return { totalMessages: 0, daysActive: 0, lastActive: null, firstActive: null, avgPerDay: 0 };
 
-  let totalMessages = 0;
-  let daysActive = 0;
-  let lastActive = null;
-  let firstActive = null;
-
-  for (const [date, dayData] of Object.entries(groupStats)) {
-    if (dayData.users && dayData.users[memberJid]) {
-      const count = dayData.users[memberJid];
-      totalMessages += count;
-      daysActive++;
-      const dateTs = new Date(date).getTime();
-      if (!lastActive || dateTs > lastActive) {
-        lastActive = dateTs;
-      }
-      if (!firstActive || dateTs < firstActive) {
-        firstActive = dateTs;
-      }
-    }
-  }
-
-  const avgPerDay = daysActive > 0 ? (totalMessages / daysActive).toFixed(1) : 0;
-
-  return { totalMessages, daysActive, lastActive, firstActive, avgPerDay: Number(avgPerDay) };
+  return require('./utils/activityMatch').getActivityForMember(
+    groupStats,
+    memberJid,
+    buildComparableIds
+  );
 };
 
 // ── Owner exclusion helpers ─────────────────────────────────
@@ -1543,6 +1562,55 @@ const getGroupMemberActivity = (groupJid) => {
   return result;
 };
 
+// One-read snapshot for the inactivity engine. Unlike the legacy convenience
+// getter above, this preserves whether the stats file/group history was
+// actually available, so missing/corrupt data cannot be mistaken for silence.
+const getGroupMemberActivitySnapshot = (groupJid) => {
+  const statsPath = path.join(DB_PATH, 'groupStats.json');
+  let stats;
+  try {
+    stats = JSON.parse(fs.readFileSync(statsPath, 'utf8'));
+    if (!stats || typeof stats !== 'object' || Array.isArray(stats)) throw new Error('invalid groupStats shape');
+  } catch (error) {
+    return { ok: false, available: false, error: error.message, members: {}, groupStats: null };
+  }
+
+  const groupStats = stats[groupJid];
+  let available = !!groupStats && typeof groupStats === 'object' && !Array.isArray(groupStats) && Object.keys(groupStats).length > 0;
+  if (available) {
+    // A syntactically valid JSON file can still contain unusable/incomplete
+    // buckets. Fail closed rather than interpreting malformed days as zero
+    // activity for every member.
+    for (const [date, day] of Object.entries(groupStats)) {
+      const dateTs = Date.parse(`${date}T00:00:00Z`);
+      const validDate = /^\\d{4}-\\d{2}-\\d{2}$/.test(date) && Number.isFinite(dateTs) &&
+        new Date(dateTs).toISOString().slice(0, 10) === date;
+      const validDay = day && typeof day === 'object' && !Array.isArray(day) &&
+        day.users && typeof day.users === 'object' && !Array.isArray(day.users) &&
+        Object.values(day.users).every(count => Number.isFinite(count) && count >= 0);
+      if (!validDate || !validDay) { available = false; break; }
+    }
+  }
+  const team = getTeam(groupJid) || {};
+  const ownerDigits = _getOwnerDigits();
+  const members = {};
+  for (const [memberJid, memberData] of Object.entries(team.members || {})) {
+    const digits = canonicalNumber(memberJid);
+    if (digits && ownerDigits.has(digits)) continue;
+    const activity = groupStats
+      ? require('./utils/activityMatch').getActivityForMember(groupStats, memberJid, buildComparableIds)
+      : { totalMessages: 0, daysActive: 0, lastActive: null, firstActive: null, avgPerDay: 0 };
+    members[memberJid] = {
+      ...memberData,
+      ...activity,
+      inactive: activity.lastActive
+        ? (Date.now() - activity.lastActive) > (30 * 24 * 60 * 60 * 1000)
+        : false,
+    };
+  }
+  return { ok: true, available, members, groupStats: groupStats || {} };
+};
+
 // Get inactive members (no messages in X days)
 const getInactiveMembers = (groupJid, days = 30) => {
   const all = getGroupMemberActivity(groupJid);
@@ -1562,15 +1630,18 @@ const getInactiveMembers = (groupJid, days = 30) => {
 // LID-safe: stats may be keyed by PN or LID depending on how WhatsApp
 // delivered each message — sum every comparable variant so a member isn't
 // counted as 0 msgs (wrongful-kick risk when minMessages > 1).
-const getMessagesInWindow = (groupJid, memberJid, days) => {
-  const statsPath = path.join(DB_PATH, 'groupStats.json');
-  let stats;
-  try {
-    stats = JSON.parse(fs.readFileSync(statsPath, 'utf8'));
-  } catch {
-    return 0;
+const getMessagesInWindow = (groupJid, memberJid, days, groupStatsOverride) => {
+  let groupStats = groupStatsOverride;
+  if (!groupStats) {
+    const statsPath = path.join(DB_PATH, 'groupStats.json');
+    let stats;
+    try {
+      stats = JSON.parse(fs.readFileSync(statsPath, 'utf8'));
+    } catch {
+      return 0;
+    }
+    groupStats = stats[groupJid];
   }
-  const groupStats = stats[groupJid];
   if (!groupStats) return 0;
 
   const variants = new Set([memberJid, ...buildComparableIds(memberJid)]);
@@ -1767,6 +1838,7 @@ module.exports = {
   // Member lifecycle
   getMemberActivity,
   getGroupMemberActivity,
+  getGroupMemberActivitySnapshot,
   getInactiveMembers,
 
   // Owner-demoted blacklist (promote blocked unless owner)

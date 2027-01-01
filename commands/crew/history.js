@@ -36,7 +36,7 @@ module.exports = {
       const filterTeam = (args[0] || '').toUpperCase() || null;
       if (filterTeam && !TEAMS[filterTeam] && !config.crewTeams[filterTeam]) {
         return extra.reply(
-          `❌ ERROR\n\nDon't know that team: *${filterTeam}*\n\nTeams: ${Object.keys(TEAMS).join(', ')}`
+          `❌ *ERROR*\n\nDon't know that team: *${filterTeam}*\n\nTeams: ${Object.keys(TEAMS).join(', ')}`
         );
       }
 
@@ -102,7 +102,7 @@ module.exports = {
 
     } catch (error) {
       console.error('Crew history error:', error);
-      await extra.reply(`❌ ERROR\n\n${voice.openErr()} — couldn't pull the history, shame`);
+      await extra.reply(`❌ *ERROR*\n\n${voice.openErr()} — couldn't pull the history, shame`);
     }
   },
 };

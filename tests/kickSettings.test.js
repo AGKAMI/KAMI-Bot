@@ -1,7 +1,6 @@
 /**
  * kickSettings — auto-kick policy tests.
- * Covers the 14-day / instant-grace policy: window 14d, grace 0 (settable
- * via config AND via the `set grace 0` command path), minMessages 1.
+ * Covers the default 14-day / 7-day grace policy and explicit instant-grace override.
  * Mutations to database/kickConfig.json are snapshotted + restored.
  */
 const test = require('node:test');
@@ -22,9 +21,9 @@ test.after(() => {
 });
 
 // ── Defaults = the shipped policy ─────────────────────────────────────
-test('defaults: 14d window, instant grace, 1 msg, 7d cooldown, cap 10', () => {
+test('defaults: 14d window, 7d grace, 1 msg, 7d cooldown, cap 10', () => {
   assert.strictEqual(kickSettings.DEFAULTS.inactiveWindow, 14 * DAY);
-  assert.strictEqual(kickSettings.DEFAULTS.gracePeriod, 0);
+  assert.strictEqual(kickSettings.DEFAULTS.gracePeriod, 7 * DAY);
   assert.strictEqual(kickSettings.DEFAULTS.minMessages, 1);
   assert.strictEqual(kickSettings.DEFAULTS.noticeCooldown, 7 * DAY);
   assert.strictEqual(kickSettings.DEFAULTS.maxKicksPerCycle, 10);

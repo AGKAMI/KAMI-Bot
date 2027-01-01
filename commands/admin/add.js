@@ -14,20 +14,24 @@ const { sendButtons } = require('../../utils/buttonHelper');
 function phoneToJid(phone) {
   if (!phone) return null;
   if (phone.includes('@s.whatsapp.net')) return phone;
+  const trimmed = String(phone).trim();
+  const hasIntlPrefix = trimmed.startsWith('+') || trimmed.startsWith('00');
   // Strip EVERYTHING that isn't a digit — handles +27 79 878 2885,
-  // 083-388-2383, (083) 388 2383, +27 (83) 388-2383, etc.
-  let digits = phone.replace(/\D/g, '');
+  // 083-388-2383, (083) 388 2383, +27 (83) 388-2383, 083.388.2383, etc.
+  let digits = trimmed.replace(/\D/g, '');
   if (!digits) return null;
+  if (digits.startsWith('00') && digits.length > 4) {
+    digits = digits.slice(2);
+  }
+  const cc = config.defaultCountryCode || '27';
   // Local SA format: leading 0 → prepend country code, drop the 0
-  if (digits.startsWith('0') && digits.length >= 9) {
-    digits = (config.defaultCountryCode || '27') + digits.slice(1);
+  if (!hasIntlPrefix && digits.startsWith('0') && digits.length >= 9) {
+    digits = cc + digits.slice(1);
+  } else if (!hasIntlPrefix && !digits.startsWith(cc) && digits.length === 9) {
+    // 9-digit local number without leading 0 (e.g. 833882383)
+    digits = cc + digits;
   }
-  // Already international (starts with country code) — use as-is
-  // Otherwise assume local without leading 0 — prepend country code
-  if (!digits.startsWith(config.defaultCountryCode || '27') && digits.length >= 9) {
-    digits = (config.defaultCountryCode || '27') + digits;
-  }
-  if (digits.length < 10) return null;
+  if (digits.length < 7) return null;
   return digits + '@s.whatsapp.net';
 }
 
@@ -48,7 +52,7 @@ module.exports = {
       if (!args || args.length === 0) {
         extra.fail();
         return extra.reply(
-          `❌ ERROR\n\nGive me a number\n\nUsage: ${prefix}add <number>\n\n` +
+          `❌ *ERROR*\n\nGive me a number\n\nUsage: ${prefix}add <number>\n\n` +
           `Examples:\n` +
           `• ${prefix}add 0833882383\n` +
           `• ${prefix}add +27 83 388 2383\n` +
@@ -60,11 +64,11 @@ module.exports = {
       // Pasted numbers carry invisible Unicode (LRM/RLM, ZWSP, bidi marks,
       // fullwidth ＋) — strip those BEFORE the strict token test, or a
       // perfectly good number silently fails the regex and nothing resolves.
-      const INVISIBLE_RE = /[\u200B-\u200F\u202A-\u202E\u2066-\u2069\u00AD\uFEFF\uFF0B]/g;
+      const INVISIBLE_RE = /[\u200B-\u200F\u202A-\u202E\u2066-\u2069\u00AD\uFEFF]/g;
       const phoneParts = [];
       for (const arg of args) {
-        const cleaned = String(arg).replace(INVISIBLE_RE, '');
-        if (/^[\d+\s()-]+$/.test(cleaned)) {
+        const cleaned = String(arg).replace(/\uFF0B/g, '+').replace(INVISIBLE_RE, '').replace(/^@+/, '');
+        if (/^[\d+\s().–—-]+$/.test(cleaned)) {
           phoneParts.push(cleaned);
         } else {
           break;
@@ -75,7 +79,12 @@ module.exports = {
 
       if (!target) {
         extra.fail();
-        return extra.reply(`❌ ERROR\n\nThat phone number looks off: ${fullPhone}`);
+        return extra.reply(
+          `❌ *ERROR*\n\n` +
+          `That phone number looks off: \`${fullPhone || args.join(' ')}\`\n\n` +
+          `> 💡 *Try:* \`${prefix}add <phone number>\`\n` +
+          `> *Example:* \`${prefix}add +27 83 586 9588\``
+        );
       }
 
       // Try the add with JID variants (privacy/locked users get rejected on exact JIDs sometimes)
@@ -143,7 +152,7 @@ module.exports = {
       // 404/406 — nobody home on WhatsApp; can't DM a number that isn't on WA
       if (failCode === '404' || failCode === '406') {
         return extra.reply(
-          `❌ ERROR\n\n` +
+          `❌ *ERROR*\n\n` +
           `${mention(target)} isn't on WhatsApp, hey — check the number ${voice.tag('neutral')}\n\n` +
           `_${failReason}_`
         );
@@ -151,7 +160,7 @@ module.exports = {
       // 425 — rate-limited; wait and retry
       if (failCode === '425') {
         return extra.reply(
-          `❌ ERROR\n\n` +
+          `❌ *ERROR*\n\n` +
           `WhatsApp is rate-limiting me — try again in a minute ${voice.tag('neutral')}\n\n` +
           `_${failReason}_`
         );
@@ -161,7 +170,7 @@ module.exports = {
       // report it, then DM them the group invite link as a fallback.
       await sock.sendMessage(extra.from, {
         text:
-          `❌ ERROR\n\n` +
+          `❌ *ERROR*\n\n` +
           `Couldn't add ${mention(target)} — WhatsApp refused${failCode ? ` (${failCode})` : ''}\n` +
           `_${failReason}_\n\n` +
           `I'll DM them the group invite link instead ${voice.tag('neutral')}`,
@@ -228,7 +237,7 @@ module.exports = {
     } catch (error) {
       console.error('Add error:', error);
       extra.fail();
-      await extra.reply(`❌ ERROR\n\n${voice.openErr()} — couldn't get them in, shame`);
+      await extra.reply(`❌ *ERROR*\n\n${voice.openErr()} — couldn't get them in, shame`);
     }
   },
 };

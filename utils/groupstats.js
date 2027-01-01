@@ -11,9 +11,14 @@ let flushTimer = null;
 function loadDB() {
     try {
         if (!fs.existsSync(DB_PATH)) return {};
-        return JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
+        const parsed = JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+        return parsed;
     } catch {
-        return {};
+        // A corrupt stats file is not an empty history. Returning null lets
+        // flushPending fail closed instead of replacing years of data with a
+        // one-day partial file assembled from the next message batch.
+        return null;
     }
 }
 
@@ -31,8 +36,12 @@ function saveDB(data) {
 }
 
 function flushPending() {
-    if (Object.keys(pendingWrites).length === 0) return;
+    if (Object.keys(pendingWrites).length === 0) return true;
     const db = loadDB();
+    if (!db) {
+        console.error('[groupStats] refusing to flush pending activity into an unreadable stats database');
+        return false;
+    }
     const batch = pendingWrites;
     // Detach the batch FIRST so concurrent addMessage() calls during this
     // flush land in a fresh map instead of being lost.
@@ -65,7 +74,9 @@ function flushPending() {
                 p.hours[h] = (p.hours[h] || 0) + count;
             }
         }
+        return false;
     }
+    return true;
 }
 
 function addMessage(groupId, senderId) {
@@ -95,6 +106,7 @@ function addMessage(groupId, senderId) {
 function getStats(groupId) {
     flushPending();
     const db = loadDB();
+    if (!db) return null;
     const today = todayISO();
     if (!db[groupId] || !db[groupId][today]) return null;
     return db[groupId][today];

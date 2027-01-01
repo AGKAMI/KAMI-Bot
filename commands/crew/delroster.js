@@ -43,7 +43,7 @@ module.exports = {
       }
       if (!isAdmin) {
         extra.fail();
-        return extra.reply(`❌ ERROR\n\nOnly group admins manage the roster, boet`);
+        return extra.reply(`❌ *ERROR*\n\nOnly group admins manage the roster, boet`);
       }
 
       // Target: the roster picker hands us the member as a synthetic
@@ -58,7 +58,7 @@ module.exports = {
       if (!target) {
         extra.fail();
         return extra.reply(
-          `❌ ERROR\n\nTag or reply to somebody\n\n` +
+          `❌ *ERROR*\n\nTag or reply to somebody\n\n` +
           `Usage: \`${config.prefix || '.'}crew delroster @user\``
         );
       }
@@ -83,7 +83,7 @@ module.exports = {
       if (!rosterKey) {
         extra.fail();
         return extra.reply(
-          `❌ ERROR\n\n${mention(candidate)} isn't on the roster, boet`
+          `❌ *ERROR*\n\n${mention(candidate)} isn't on the roster, boet`
         );
       }
 
@@ -91,13 +91,13 @@ module.exports = {
       database.flushCrew();
 
       await extra.reply(
-        `✅ SUCCESS\n\n` +
+        `✅ *SUCCESS*\n\n` +
         `➖ Removed ${mention(candidate)} from the roster\n\n` +
         `_Database only — they're still in the group. Use \`${config.prefix || '.'}kick\` for that._`
       );
     } catch (error) {
       extra.fail();
-      await extra.reply(`❌ ERROR\n\n${voice.openErr()} — try again`);
+      await extra.reply(`❌ *ERROR*\n\n${voice.openErr()} — try again`);
     }
   }
 };

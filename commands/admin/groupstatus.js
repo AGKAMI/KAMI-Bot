@@ -39,7 +39,7 @@ module.exports = {
       // Only inside groups
       if (!extra.isGroup) {
         extra.fail();
-        return extra.reply(`❌ ERROR\n\nThis only works in groups, ${voice.tag('err')}`);
+        return extra.reply(`❌ *ERROR*\n\nThis only works in groups, ${voice.tag('err')}`);
       }
 
       const caption = (args.join(' ') || '').trim();
@@ -67,11 +67,11 @@ module.exports = {
             text: caption,
             backgroundColor: PURPLE_COLOR,
           });
-          return extra.reply(`✅ SUCCESS\n\nStatus posted`);
+          return extra.reply(`✅ *SUCCESS*\n\nStatus posted`);
         } catch (e) {
           console.error('groupstatus text error:', e);
           extra.fail();
-          return extra.reply(`❌ ERROR\n\nCouldn't post the status: ${e.message || e}`);
+          return extra.reply(`❌ *ERROR*\n\nCouldn't post the status: ${e.message || e}`);
         }
       }
 
@@ -104,20 +104,20 @@ module.exports = {
           buf = await downloadBuf();
         } catch {
           extra.fail();
-          return extra.reply(`❌ ERROR\n\nCouldn't download image`);
+          return extra.reply(`❌ *ERROR*\n\nCouldn't download image`);
         }
-        if (!buf) { extra.fail(); return extra.reply(`❌ ERROR\n\nCouldn't download image`); }
+        if (!buf) { extra.fail(); return extra.reply(`❌ *ERROR*\n\nCouldn't download image`); }
 
         try {
           await groupStatus(sock, from, {
             image: buf,
             caption: caption || '',
           });
-          return extra.reply(`✅ SUCCESS\n\nImage status is up`);
+          return extra.reply(`✅ *SUCCESS*\n\nImage status is up`);
         } catch (e) {
           console.error('groupstatus image error:', e);
           extra.fail();
-          return extra.reply(`❌ ERROR\n\nCouldn't post the image status: ${e.message || e}`);
+          return extra.reply(`❌ *ERROR*\n\nCouldn't post the image status: ${e.message || e}`);
         }
       }
 
@@ -129,20 +129,20 @@ module.exports = {
           buf = await downloadBuf();
         } catch {
           extra.fail();
-          return extra.reply(`❌ ERROR\n\nCouldn't download video`);
+          return extra.reply(`❌ *ERROR*\n\nCouldn't download video`);
         }
-        if (!buf) { extra.fail(); return extra.reply(`❌ ERROR\n\nCouldn't download video`); }
+        if (!buf) { extra.fail(); return extra.reply(`❌ *ERROR*\n\nCouldn't download video`); }
 
         try {
           await groupStatus(sock, from, {
             video: buf,
             caption: caption || '',
           });
-          return extra.reply(`✅ SUCCESS\n\nVideo status is up`);
+          return extra.reply(`✅ *SUCCESS*\n\nVideo status is up`);
         } catch (e) {
           console.error('groupstatus video error:', e);
           extra.fail();
-          return extra.reply(`❌ ERROR\n\nCouldn't post the video status: ${e.message || e}`);
+          return extra.reply(`❌ *ERROR*\n\nCouldn't post the video status: ${e.message || e}`);
         }
       }
 
@@ -154,9 +154,9 @@ module.exports = {
           buf = await downloadBuf();
         } catch {
           extra.fail();
-          return extra.reply(`❌ ERROR\n\nCouldn't download audio`);
+          return extra.reply(`❌ *ERROR*\n\nCouldn't download audio`);
         }
-        if (!buf) { extra.fail(); return extra.reply(`❌ ERROR\n\nCouldn't download audio`); }
+        if (!buf) { extra.fail(); return extra.reply(`❌ *ERROR*\n\nCouldn't download audio`); }
 
         let vn;
         try {
@@ -179,17 +179,17 @@ module.exports = {
             ptt: true,
             waveform,
           });
-          return extra.reply(`✅ SUCCESS\n\nAudio status is up`);
+          return extra.reply(`✅ *SUCCESS*\n\nAudio status is up`);
         } catch (e) {
           console.error('groupstatus audio error:', e);
           extra.fail();
-          return extra.reply(`❌ ERROR\n\nCouldn't post the audio status: ${e.message || e}`);
+          return extra.reply(`❌ *ERROR*\n\nCouldn't post the audio status: ${e.message || e}`);
         }
       }
     } catch (e) {
       console.error('groupstatus error:', e);
       extra.fail();
-      return extra.reply(`❌ ERROR\n\n${e.message || e}`);
+      return extra.reply(`❌ *ERROR*\n\n${e.message || e}`);
     }
   }
 };

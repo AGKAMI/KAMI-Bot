@@ -27,7 +27,7 @@ module.exports = {
       const uid = (args[0] || '').toUpperCase();
       if (!uid) {
         return extra.reply(
-          `❌ ERROR\n\nGive me the App ID\n\nUsage: \`${prefix}crew reroll SS-XXXXX\``
+          `❌ *ERROR*\n\nGive me the App ID\n\nUsage: \`${prefix}crew reroll SS-XXXXX\``
         );
       }
 
@@ -35,7 +35,7 @@ module.exports = {
       const pendingApp = database.getApplicantByUid(uid);
       if (pendingApp) {
         return extra.reply(
-          `❌ ERROR\n\n*${uid}* is still *pending* — no need to reroll\n` +
+          `❌ *ERROR*\n\n*${uid}* is still *pending* — no need to reroll\n` +
           `Accept it with: \`${prefix}crew accept ${uid}\` or deny with: \`${prefix}crew deny ${uid} <reason>\``
         );
       }
@@ -44,13 +44,13 @@ module.exports = {
       const processed = database.getProcessedApp(uid);
       if (!processed) {
         return extra.reply(
-          `❌ ERROR\n\nNothing with that ID: *${uid}* — pending or processed`
+          `❌ *ERROR*\n\nNothing with that ID: *${uid}* — pending or processed`
         );
       }
 
       if (processed.action === 'accepted') {
         return extra.reply(
-          `❌ ERROR\n\n*${uid}* was *accepted* — they're already in the crew\n` +
+          `❌ *ERROR*\n\n*${uid}* was *accepted* — they're already in the crew\n` +
           `To get rid of them, use: \`${prefix}crew remove @user\``
         );
       }
@@ -100,7 +100,7 @@ module.exports = {
 
     } catch (error) {
       console.error('Crew reroll error:', error);
-      await extra.reply(`❌ ERROR\n\n${voice.openErr()} — couldn't reroll it, shame`);
+      await extra.reply(`❌ *ERROR*\n\n${voice.openErr()} — couldn't reroll it, shame`);
     }
   },
 };

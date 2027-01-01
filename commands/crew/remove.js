@@ -36,7 +36,7 @@ module.exports = {
 
       if (!resolved.jid) {
         return extra.reply(
-          `❌ ERROR\n\n` +
+          `❌ *ERROR*\n\n` +
           `Tag someone or drop a number\n\n` +
           `Usage:\n` +
           `• ${prefix}crew remove @user\n` +
@@ -58,7 +58,7 @@ module.exports = {
           try { database.flushCrew(); } catch (e) {}
         }
         return extra.reply(
-          `❌ ERROR\n\n` +
+          `❌ *ERROR*\n\n` +
           `${mention(target)} isn't in this crew, hey`
         );
       }
@@ -71,14 +71,13 @@ module.exports = {
         try { database.removeCrewMember(extra.from, target); } catch (e) {}
         try { database.flushCrew(); } catch (e) {}
         return extra.reply(
-          `❌ ERROR\n\n` +
+          `❌ *ERROR*\n\n` +
           `${mention(target)} isn't in this crew, hey`
         );
       }
 
       // ── Protection — only the owner can remove owner-added members ──
       if (!extra.isOwner) {
-        const { buildComparableIds } = require('../../utils/jidHelper');
         const isProtected = [target, ...buildComparableIds(target)]
           .some(v => database.isOwnerProtected(extra.from, v));
         if (isProtected) {
@@ -102,7 +101,6 @@ module.exports = {
       // Also kick from WhatsApp group — honest status codes (a 403
       // "not admin / privacy" return used to count as kicked)
       const { groupAction } = require('../../utils/groupActions');
-      const { buildComparableIds } = require('../../utils/jidHelper');
       let kickedFromGroup = false;
       let kickError = null;
       try {
@@ -138,7 +136,7 @@ module.exports = {
 
     } catch (error) {
       console.error('Crew remove error:', error);
-      await extra.reply(`❌ ERROR\n\n${voice.openErr()} — couldn't get them out, shame`);
+      await extra.reply(`❌ *ERROR*\n\n${voice.openErr()} — couldn't get them out, shame`);
     }
   },
 };

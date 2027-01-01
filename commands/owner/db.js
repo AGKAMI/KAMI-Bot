@@ -80,13 +80,13 @@ module.exports = {
 
       extra.fail();
       return extra.reply(
-        `❌ ERROR\n\nDon't know that command: ${sub}\n\nUse ${prefix}db help for what's available`
+        `❌ *ERROR*\n\nDon't know that command: ${sub}\n\nUse ${prefix}db help for what's available`
       );
 
     } catch (error) {
       console.error('DB command error:', error);
       extra.fail();
-      await extra.reply(`❌ ERROR\n\nSomething went wrong — try again`);
+      await extra.reply(`❌ *ERROR*\n\nSomething went wrong — try again`);
     }
   }
 };
@@ -124,14 +124,14 @@ async function viewTable(sock, msg, args, extra) {
   if (!tableName || !TABLES[tableName]) {
     extra.fail();
     return extra.reply(
-      `❌ ERROR\n\nName a table: ${Object.keys(TABLES).join(', ')}`
+      `❌ *ERROR*\n\nName a table: ${Object.keys(TABLES).join(', ')}`
     );
   }
 
   const filePath = path.join(DB_PATH, TABLES[tableName].file);
   if (!fs.existsSync(filePath)) {
     extra.fail();
-    return extra.reply(`❌ ERROR\n\nTable "${tableName}" doesn't exist yet, shame`);
+    return extra.reply(`❌ *ERROR*\n\nTable "${tableName}" doesn't exist yet, shame`);
   }
 
   const data = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
@@ -256,7 +256,7 @@ async function backupDb(sock, msg, extra) {
   }
 
   await sock.sendMessage(extra.from, {
-    text: `✅ SUCCESS\n\n🗄️ BACKUP COMPLETE\n\n📁 ${backedUp} tables are backed up\n📂 Location: database/backups/\n⏰ ${fmtDateTime(Date.now())}`
+    text: `✅ *SUCCESS*\n\n🗄️ BACKUP COMPLETE\n\n📁 ${backedUp} tables are backed up\n📂 Location: database/backups/\n⏰ ${fmtDateTime(Date.now())}`
   }, { quoted: msg });
 }
 
@@ -266,14 +266,14 @@ async function resetTable(sock, msg, args, extra) {
   if (!tableName || !TABLES[tableName]) {
     extra.fail();
     return extra.reply(
-      `❌ ERROR\n\nName a table: ${Object.keys(TABLES).join(', ')}`
+      `❌ *ERROR*\n\nName a table: ${Object.keys(TABLES).join(', ')}`
     );
   }
 
   // Safety check
   if (args[1] !== 'confirm') {
     return extra.reply(
-      `⚠️ WARNING\n\nThis clears ALL data in "${tableName}"\n\n` +
+      `⚠️ *WARNING*\n\nThis clears ALL data in "${tableName}"\n\n` +
       `Type ${prefix}db reset ${tableName} confirm to go ahead\n\n` +
       `_This cannot be undone, ${voice.tag('neutral')}_`
     );
@@ -292,7 +292,7 @@ async function resetTable(sock, msg, args, extra) {
   fs.writeFileSync(filePath, JSON.stringify(defaults[tableName] || {}, null, 2));
 
   await sock.sendMessage(extra.from, {
-    text: `✅ SUCCESS\n\n🗑️ TABLE RESET\n\n📋 *${tableName}* is cleared`
+    text: `✅ *SUCCESS*\n\n🗑️ TABLE RESET\n\n📋 *${tableName}* is cleared`
   }, { quoted: msg });
 }
 
@@ -302,18 +302,18 @@ async function searchDb(sock, msg, args, extra) {
 
   if (!tableName || !TABLES[tableName]) {
     extra.fail();
-    return extra.reply(`❌ ERROR\n\nName a table: ${Object.keys(TABLES).join(', ')}`);
+    return extra.reply(`❌ *ERROR*\n\nName a table: ${Object.keys(TABLES).join(', ')}`);
   }
 
   if (!query) {
     extra.fail();
-    return extra.reply(`❌ ERROR\n\nUsage: ${prefix}db search <table> <query>`);
+    return extra.reply(`❌ *ERROR*\n\nUsage: ${prefix}db search <table> <query>`);
   }
 
   const filePath = path.join(DB_PATH, TABLES[tableName].file);
   if (!fs.existsSync(filePath)) {
     extra.fail();
-    return extra.reply(`❌ ERROR\n\nTable "${tableName}" doesn't exist`);
+    return extra.reply(`❌ *ERROR*\n\nTable "${tableName}" doesn't exist`);
   }
 
   const data = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
@@ -350,27 +350,27 @@ async function editEntry(sock, msg, args, extra) {
   if (!tableName || !key || !field || !value) {
     extra.fail();
     return extra.reply(
-      `❌ ERROR\n\nUsage: ${prefix}db edit <table> <key> <field> <value>\n\n` +
+      `❌ *ERROR*\n\nUsage: ${prefix}db edit <table> <key> <field> <value>\n\n` +
       `Eg: ${prefix}db edit crew 27833882383@s.whatsapp.net role leader`
     );
   }
 
   if (!TABLES[tableName]) {
     extra.fail();
-    return extra.reply(`❌ ERROR\n\nInvalid table: ${Object.keys(TABLES).join(', ')}`);
+    return extra.reply(`❌ *ERROR*\n\nInvalid table: ${Object.keys(TABLES).join(', ')}`);
   }
 
   const filePath = path.join(DB_PATH, TABLES[tableName].file);
   if (!fs.existsSync(filePath)) {
     extra.fail();
-    return extra.reply(`❌ ERROR\n\nTable "${tableName}" doesn't exist`);
+    return extra.reply(`❌ *ERROR*\n\nTable "${tableName}" doesn't exist`);
   }
 
   const data = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
 
   if (!data[key]) {
     extra.fail();
-    return extra.reply(`❌ ERROR\n\nNo key "${key}" in ${tableName}`);
+    return extra.reply(`❌ *ERROR*\n\nNo key "${key}" in ${tableName}`);
   }
 
   // Parse value
@@ -384,7 +384,7 @@ async function editEntry(sock, msg, args, extra) {
   fs.writeFileSync(filePath, JSON.stringify(data, null, 2));
 
   await sock.sendMessage(extra.from, {
-    text: `✅ SUCCESS\n\n✏️ ENTRY CHANGED\n\n📋 Table: ${tableName}\n🔑 Key: ${key}\n📝 ${field}: ${oldValue} → ${parsed}`
+    text: `✅ *SUCCESS*\n\n✏️ ENTRY CHANGED\n\n📋 Table: ${tableName}\n🔑 Key: ${key}\n📝 ${field}: ${oldValue} → ${parsed}`
   }, { quoted: msg });
 }
 
@@ -395,32 +395,32 @@ async function deleteEntry(sock, msg, args, extra) {
   if (!tableName || !key) {
     extra.fail();
     return extra.reply(
-      `❌ ERROR\n\nUsage: ${prefix}db delete <table> <key>`
+      `❌ *ERROR*\n\nUsage: ${prefix}db delete <table> <key>`
     );
   }
 
   if (!TABLES[tableName]) {
     extra.fail();
-    return extra.reply(`❌ ERROR\n\nInvalid table: ${Object.keys(TABLES).join(', ')}`);
+    return extra.reply(`❌ *ERROR*\n\nInvalid table: ${Object.keys(TABLES).join(', ')}`);
   }
 
   const filePath = path.join(DB_PATH, TABLES[tableName].file);
   if (!fs.existsSync(filePath)) {
     extra.fail();
-    return extra.reply(`❌ ERROR\n\nTable "${tableName}" doesn't exist`);
+    return extra.reply(`❌ *ERROR*\n\nTable "${tableName}" doesn't exist`);
   }
 
   const data = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
 
   if (!data[key]) {
     extra.fail();
-    return extra.reply(`❌ ERROR\n\nNo key "${key}" in ${tableName}`);
+    return extra.reply(`❌ *ERROR*\n\nNo key "${key}" in ${tableName}`);
   }
 
   delete data[key];
   fs.writeFileSync(filePath, JSON.stringify(data, null, 2));
 
   await sock.sendMessage(extra.from, {
-    text: `✅ SUCCESS\n\n🗑️ ENTRY GONE\n\n📋 Table: ${tableName}\n🔑 Key: ${key}`
+    text: `✅ *SUCCESS*\n\n🗑️ ENTRY GONE\n\n📋 Table: ${tableName}\n🔑 Key: ${key}`
   }, { quoted: msg });
 }

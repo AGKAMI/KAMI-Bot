@@ -165,7 +165,7 @@ function handleVantaNotify(req, res) {
     try {
               let waPayload;
               if (imageUrl) {
-                waPayload = { image: imageUrl, caption: String(message) };
+                waPayload = { image: { url: imageUrl }, caption: String(message) };
               } else {
                 waPayload = { text: String(message) };
               }
@@ -385,11 +385,35 @@ const createSuppressedLogger = (level = 'silent') => {
 // Session reconnect retry counter — module-level so it persists across startBot() reconnects
 let sessionRetryCount = 0;
 
+// ── Hard cap on consecutive reconnect attempts ─────────────────────────────
+// Every scheduleReconnect() call is ONE attempt, whatever its cause (close,
+// watchdog, startBot throwing). After MAX_RECONNECT_ATTEMPTS failures in a
+// row with no successful `open`, the bot STOPS retrying and emails the owner
+// instead of looping forever. MAX_RECONNECT_ATTEMPTS is hard-capped at five.
+// Reset the counter after a successful `open`.
+const MAX_RECONNECT_ATTEMPTS = Math.min(
+  5,
+  Math.max(1, parseInt(process.env.MAX_RECONNECT_ATTEMPTS || process.env.MAX_RECONNECT_RETRIES || '5', 10) || 5),
+);
+const MAX_RECONNECT_RETRIES = MAX_RECONNECT_ATTEMPTS;
+let reconnectAttempts = 0;
+let gaveUpLogged = false;
+
 // Single pending reconnect shared by ALL paths (close handler, watchdog, conflict retry)
 // so we never spawn two sockets for the same account (second socket → 440 conflict).
 let reconnectTimer = null;
+// Remembered so the give-up alert can say WHAT failed, not just that it did.
+let lastCloseInfo = { error: 'unknown', tag: 'unknown' };
+
 function scheduleReconnect(delay, tag) {
   if (reconnectTimer) return;
+
+  if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+    giveUpRetrying(tag);
+    return;
+  }
+  reconnectAttempts++;
+  gaveUpLogged = false;
   reconnectTimer = setTimeout(async () => {
     reconnectTimer = null;
     try {
@@ -397,11 +421,72 @@ function scheduleReconnect(delay, tag) {
     } catch (e) {
       // startBot threw BEFORE wiring the close handler (auth state, version fetch,
       // etc.) — no connection.update will ever fire, so nothing else retries and
-      // the process sits as a zombie. Re-arm with capped backoff.
+      // the process sits as a zombie. Re-arm with capped backoff (still budgeted).
       console.error(`[${tag}] reconnect failed:`, e.message);
+      lastCloseInfo = { error: e.message, tag };
       scheduleReconnect(Math.min(delay * 2, 5 * 60 * 1000), tag);
     }
   }, delay);
+}
+
+// Stop trying and tell a human. Log loudly and send configured email/webhook
+// alerts — this is the "your bot is down" signal, so it must not be
+// quiet or depend on a 100-line console buffer that rotates within minutes.
+async function giveUpRetrying(tag) {
+  if (gaveUpLogged) return;
+  gaveUpLogged = true;
+  const attemptNo = reconnectAttempts;
+  console.log('\n' + '='.repeat(60));
+  console.log('⛔ KAMI BOT IS DOWN — GAVE UP AFTER ' + attemptNo + ' RECONNECT ATTEMPTS');
+  console.log('   Last error  : ' + lastCloseInfo.error);
+  console.log('   Failure kind: ' + (tag || lastCloseInfo.tag));
+  console.log('   The bot will NOT retry again on its own.');
+  console.log('   Check the server / restart it from the bot-hosting panel.');
+  if (!require('./utils/alertMail').isConfigured()) {
+    console.log('   (No email alert: set ALERT_EMAIL_TO and RESEND_API_KEY, or SMTP_HOST / SMTP_USER / SMTP_PASS)');
+  }
+  console.log('='.repeat(60) + '\n');
+
+  try {
+    logConnEvent({
+      event: 'gave-up',
+      attempts: attemptNo,
+      message: lastCloseInfo.error,
+      tag: tag || lastCloseInfo.tag,
+    });
+  } catch (e) { /* logging must never break the alert */ }
+
+  // Two independent notification paths. Email needs a verified domain (and
+  // SMTP is blocked on this host), the webhook needs neither — so the webhook
+  // is the one that actually reaches a phone. They run in sequence, not in
+  // competition: a failure in one must not suppress the other.
+  const mail = require('./utils/alertMail');
+  const hook = require('./utils/alertWebhook');
+  const detail = {
+    attempts: attemptNo,
+    lastError: lastCloseInfo.error,
+    lastTag: tag || lastCloseInfo.tag,
+    when: new Date().toISOString(),
+  };
+
+  if (mail.isConfigured()) {
+    const result = await mail.sendAlert(
+      'KAMI Bot is DOWN — needs checking on the server',
+      mail.downBody(detail)
+    );
+    if (result.sent) console.log(`📧 Down alert emailed to ${process.env.ALERT_EMAIL_TO} (via ${result.via || 'smtp'})`);
+    else console.log('📧 Down alert NOT emailed — ' + (result.reason || 'unknown reason'));
+  }
+
+  if (hook.isConfigured()) {
+    const result = await hook.sendWebhook(hook.downBody(detail));
+    if (result.sent) console.log('🔔 Down alert pushed to the webhook');
+    else console.log('🔔 Down alert NOT pushed — ' + (result.reason || 'unknown reason'));
+  }
+
+  if (!mail.isConfigured() && !hook.isConfigured()) {
+    console.log('   (No notification configured: see ALERT_WEBHOOK_URL / RESEND_API_KEY / SMTP_*)');
+  }
 }
 
 // Persistent connection-event log — the panel console buffer is tiny (~100 lines),
@@ -450,11 +535,15 @@ async function syncCrewRosters(sock, _retry = 0, _transient = 0) {
   const { buildComparableIds } = require('./utils/jidHelper');
   const crewData = db.getCrew();
   const teamMap = crewData.teamMap || {};
+  // Groups are the source of truth — sync every crew group, whether it
+  // lives in database teamMap or config.crewTeams. Iterating teamMap alone
+  // silently skipped config-only groups (in group, never in DB).
+  let cfgTeams = {};
+  try { cfgTeams = require('./config').crewTeams || {}; } catch (e) {}
   if (!_teamMapMismatchWarned) {
     _teamMapMismatchWarned = true;
     try {
-      const cfg = require('./config');
-      for (const [k, t] of Object.entries(cfg.crewTeams || {})) {
+      for (const [k, t] of Object.entries(cfgTeams)) {
         const m = teamMap[k];
         if (m && t.jid && m.jid !== t.jid) {
           console.error(`[TEAMMAP] MISMATCH: teamMap.${k} = ${m.jid} but config = ${t.jid} — config wins for routing; fix database/crew.json`);
@@ -462,14 +551,22 @@ async function syncCrewRosters(sock, _retry = 0, _transient = 0) {
       }
     } catch (e) {}
   }
+  const syncTeams = { ...teamMap };
+  for (const [k, t] of Object.entries(cfgTeams)) {
+    if (t.jid && !Object.values(syncTeams).some(v => (v.jid || v) === t.jid)) {
+      syncTeams[k] = { jid: t.jid, name: t.name || k };
+    }
+  }
   let synced = 0;
   let pruned = 0;
   let teamErrors = 0;
   let transientErrors = 0;
 
-  for (const [abbrev, info] of Object.entries(teamMap)) {
+  for (const [abbrev, info] of Object.entries(syncTeams)) {
     try {
-      const groupMeta = await sock.groupMetadata(info.jid);
+      const groupJid = typeof info === 'string' ? info : info.jid;
+      if (!groupJid) continue;
+      const groupMeta = await sock.groupMetadata(groupJid);
       if (!groupMeta || !groupMeta.participants) continue;
 
       // Variant + digit sets for every current participant
@@ -484,7 +581,7 @@ async function syncCrewRosters(sock, _retry = 0, _transient = 0) {
       // EXCEPT accepted ones: they were deliberately let in (invite may
       // still be pending); pruning them re-creates the exact
       // "accepted but not in crew" confusion this sync exists to kill
-      const members = db.getCrewMembers(info.jid) || {};
+      const members = db.getCrewMembers(groupJid) || {};
       for (const memberJid of Object.keys(members)) {
         if (memberJid === sock.user?.id) continue;
         if (members[memberJid].accepted === true) continue;
@@ -493,39 +590,52 @@ async function syncCrewRosters(sock, _retry = 0, _transient = 0) {
         const stillThere = memberVariants.some(v => currentVariants.has(v)) ||
           (memberNum && currentDigits.has(memberNum));
         if (!stillThere) {
-          db.removeCrewMember(info.jid, memberJid);
+          db.removeCrewMember(groupJid, memberJid);
           pruned++;
           console.log(`[CREW SYNC] Pruned ${memberJid.split('@')[0]} (left ${abbrev})`);
         }
       }
 
-      // Add: current non-admin participants who aren't in the crew DB yet
+      // Add: EVERY current participant (admins included — crew admins are
+      // still crew members) who isn't in the crew DB yet. Skipping admins
+      // meant promoted crew members who joined while the bot was offline
+      // never entered the DB: in the group, but "not in crew".
       for (const p of groupMeta.participants) {
         const jid = p.id;
         if (!jid) continue;
         if (jid === sock.user?.id) continue;
-        if (p.admin) continue;
 
-        // Skip if already in crew DB — JID variants + phone-digit fallback
-        // covers LID/PN mismatch when mapping files are missing
+        // Already in crew DB — JID variants + phone-digit fallback covers
+        // LID/PN mismatch when mapping files are missing. If they're here
+        // but flagged inGroup=false (missed join event while offline),
+        // repair the flag so crew checks stop saying "not in crew".
         const jidVariants = buildComparableIds(jid);
-        const alreadyInCrew = jidVariants.some(v => db.getCrewMember(info.jid, v));
-        if (alreadyInCrew) continue;
+        const existingMember = jidVariants.map(v => db.getCrewMember(groupJid, v)).find(Boolean);
+        if (existingMember) {
+          if (existingMember.inGroup !== true) {
+            try { db.updateCrewMember(groupJid, jid, { inGroup: true }); } catch (e) {}
+          }
+          continue;
+        }
 
         const incomingNum = jid.split(':')[0].split('@')[0].replace(/\D/g, '');
         if (incomingNum) {
-          const teamMembers = db.getTeam(info.jid).members || {};
+          const teamMembers = db.getTeam(groupJid)?.members || {};
           const phoneMatch = Object.keys(teamMembers).some(memberJid => {
             const memberNum = memberJid.split(':')[0].split('@')[0].replace(/\D/g, '');
             return memberNum && memberNum === incomingNum;
           });
-          if (phoneMatch) continue;
+          if (phoneMatch) {
+            try { db.updateCrewMember(groupJid, jid, { inGroup: true }); } catch (e) {}
+            continue;
+          }
         }
 
-        db.addCrewMember(info.jid, jid, {
+        db.addCrewMember(groupJid, jid, {
           role: 'member',
           joined: Date.now(),
           addedBy: 'auto-sync',
+          inGroup: true,
         });
         synced++;
       }
@@ -545,7 +655,7 @@ async function syncCrewRosters(sock, _retry = 0, _transient = 0) {
   //   2. All errors transient (Connection Closed etc.) → retry at no
   //      penalty, capped separately so a flapping-but-open socket
   //      can't loop forever.
-  const teamCount = Object.keys(teamMap).length;
+  const teamCount = Object.keys(syncTeams).length;
   if (teamCount > 0 && teamErrors === teamCount) {
     const wsOpen = (_crewSyncSock || sock)?.ws?.readyState === 1;
     if (!wsOpen) {
@@ -574,7 +684,7 @@ async function syncCrewRosters(sock, _retry = 0, _transient = 0) {
   try { db.flushCrew(); } catch (e) {}
 
   if (synced > 0 || pruned > 0) {
-    console.log(`[CREW SYNC] +${synced} added, -${pruned} pruned across ${Object.keys(teamMap).length} teams`);
+    console.log(`[CREW SYNC] +${synced} added, -${pruned} pruned across ${Object.keys(syncTeams).length} teams`);
   }
   return { synced, pruned };
 }
@@ -653,9 +763,15 @@ async function startBot() {
     getMessage: async () => undefined // Don't load messages from store
   });
 
+  // Track bot-initiated removals of its own account and correlate them with
+  // participant exit events (including LID/PN identity variants).
+  const groupExitTracker = require('./utils/groupExitTracker');
+  groupExitTracker.install(sock);
+
   // === AUTO-CLEANUP WRAPPER ===
   // Wrap sendMessage to delete temp files after every media send
   const { cleanupTempFiles } = require('./utils/cleanup');
+  const { watermarkOutgoingContent } = require('./utils/stickerWatermark');
   const originalSendMessage = sock.sendMessage.bind(sock);
   sock.sendMessage = async (jid, content, options) => {
     const hasMedia = content && (
@@ -663,7 +779,8 @@ async function startBot() {
       content.document || content.sticker || content.gif
     );
     try {
-      const result = await originalSendMessage(jid, content, options);
+      const outgoingContent = await watermarkOutgoingContent(content);
+      const result = await originalSendMessage(jid, outgoingContent, options);
       return result;
     } finally {
       if (hasMedia) {
@@ -727,6 +844,8 @@ async function startBot() {
     if (connection === 'open') {
       lastActivity = Date.now(); // Reset on open
       sessionRetryCount = 0; // Successful connect clears accumulated session-retry count
+      reconnectAttempts = 0; // Successful connect restores the reconnect budget
+      gaveUpLogged = false; // Next outage may alert again
       logConnEvent({ event: 'open' });
     } else if (connection === 'close') {
       clearInterval(watchdogInterval);
@@ -736,6 +855,16 @@ async function startBot() {
   // Connection update handler
   sock.ev.on('connection.update', async (update) => {
     const { connection, lastDisconnect, qr } = update;
+    const pairingNumber = (process.env.PAIRING_NUMBER || '').replace(/\D/g, '');
+
+    if (qr && pairingNumber && !state.creds.registered) {
+      try {
+        const code = await sock.requestPairingCode(pairingNumber);
+        console.log(`\n🔑 PAIRING CODE for ${pairingNumber}: ${code?.match(/.{1,4}/g)?.join('-') || code}\n`);
+      } catch (e) {
+        console.error('❌ Pairing code request failed:', e.message);
+      }
+    }
 
     if (qr) {
       console.log('\n⚠️ Scan this QR code in WhatsApp → Linked Devices:\n');
@@ -756,6 +885,19 @@ async function startBot() {
     if (connection === 'close') {
       const statusCode = lastDisconnect?.error?.output?.statusCode;
       const errorMessage = lastDisconnect?.error?.message || 'Unknown error';
+      // Remember the real reason for the give-up alert. Without this the
+      // alert said "Last error: unknown / Failure kind: RECONNECT", which
+      // tells the owner nothing about why the bot died — the one thing a
+      // 3am notification exists to convey.
+      const reasonData = lastDisconnect?.error?.data
+        ? ` ${JSON.stringify(lastDisconnect.error.data)}`
+        : '';
+      lastCloseInfo = {
+        error: statusCode
+          ? `${errorMessage} (status ${statusCode})${reasonData}`
+          : `${errorMessage} (no status code)${reasonData}`,
+        tag: statusCode ? `close-${statusCode}` : 'close-no-status',
+      };
       logConnEvent({ event: 'close', statusCode: statusCode ?? null, message: errorMessage });
 
       // 401 = loggedOut (session genuinely dead — the ONLY case allowed to delete it),
@@ -767,27 +909,30 @@ async function startBot() {
       if (isLoggedOut || isTransient) {
         sessionRetryCount = (sessionRetryCount || 0) + 1;
         const retryDelay = Math.min(10000 * sessionRetryCount, 60000);
-        console.log(`⚠️ Session issue (${statusCode}) — retry ${sessionRetryCount}/8 in ${retryDelay / 1000}s...`);
+        console.log(`⚠️ Session issue (${statusCode}) — retry ${sessionRetryCount}/${MAX_RECONNECT_RETRIES} in ${retryDelay / 1000}s...`);
         logConnEvent({ event: 'session-retry', attempt: sessionRetryCount, statusCode });
 
-        if (sessionRetryCount >= 8 && isLoggedOut && !isTransient) {
+        if (sessionRetryCount >= MAX_RECONNECT_RETRIES && isLoggedOut && !isTransient) {
           // NEVER auto-wipe the session. 401 doesn't mean the user logged out
           // — it can be network issues, rate limiting, datacenter IP blocks,
           // or WhatsApp flakiness. Deleting the session forces an unnecessary
           // QR re-scan and loses the paired device. Only the user should
           // decide to re-pair (via panel restart or manual session clear).
-          console.log('\n⚠️ Session issue persisted after 8 retries — keeping session, NOT clearing.');
+          // Budget spent — stop retrying and alert the owner instead of
+          // looping forever (scheduleReconnect enforces the same cap).
+          console.log(`\n⚠️ Session issue persisted after ${MAX_RECONNECT_RETRIES} retries — keeping session, NOT clearing. Bot staying DOWN.`);
           logConnEvent({ event: 'session-retry-exhausted-kept', afterRetries: sessionRetryCount });
-          sessionRetryCount = 0;
-          scheduleReconnect(retryDelay, 'CONFLICT');
+          await giveUpRetrying(lastCloseInfo.tag || 'CONFLICT');
           return;
         }
 
-        if (sessionRetryCount >= 8) {
+        if (sessionRetryCount >= MAX_RECONNECT_RETRIES) {
           // Transient conflict exhausted retries — session is still valid, keep it.
-          console.log('⚠️ Repeated connection conflicts — session kept, retrying...');
+          // Stop and alert rather than resetting the counter and looping.
+          console.log(`⚠️ Repeated connection conflicts (${MAX_RECONNECT_RETRIES} retries) — session kept, bot staying DOWN.`);
           logConnEvent({ event: 'conflict-retries-exhausted' });
-          sessionRetryCount = 0;
+          await giveUpRetrying(lastCloseInfo.tag || 'CONFLICT');
+          return;
         }
 
         scheduleReconnect(retryDelay, 'CONFLICT');
@@ -815,6 +960,11 @@ async function startBot() {
     } else if (connection === 'open') {
       try {
       setSockRef(sock);
+      // A working connection clears every backoff — the failure classes
+      // are only persistent when the problem is persistent.
+      sessionRetryCount = 0;
+      reconnectAttempts = 0;
+      gaveUpLogged = false;
       console.log('\n');
       console.log('╔════════════════════════════════════╗');
       console.log('║      💀 KAMI BOT CONNECTED 💀      ║');
@@ -827,6 +977,13 @@ async function startBot() {
       console.log(`👑 Owner: ${ownerNames}`);
       console.log('');
       console.log('💀 KAMI Bot is ready!\n');
+
+      // On reconnect, check groups where we previously observed KAMI joining.
+      // This catches a missed exit event; forbidden metadata stays inconclusive.
+      setTimeout(() => {
+        groupExitTracker.verifyKnownGroups(sock).catch(e =>
+          console.error('[BOT-GROUP-TRACKER] reconnect verification failed:', e.message));
+      }, 90 * 1000).unref();
 
       const { logEvent } = require('./utils/botLogger');
       logEvent('bot_ready', {
@@ -1187,6 +1344,9 @@ async function startBot() {
 
   // Group participant updates (join/leave)
   sock.ev.on('group-participants.update', async (update) => {
+    try { groupExitTracker.recordParticipantUpdate(sock, update); } catch (e) {
+      console.error('[BOT-GROUP-TRACKER] participant update logging failed:', e.message);
+    }
     await handler.handleGroupUpdate(sock, update);
   });
 

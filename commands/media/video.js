@@ -16,6 +16,7 @@ setInterval(() => {
 }, 5 * 60 * 1000);
 const MAX_SIZE_MB = 16;
 const MAX_CONCURRENT = 1;
+const MAX_QUEUED_DOWNLOADS = 3;
 let activeDownloads = 0;
 const downloadQueue = [];
 
@@ -28,10 +29,24 @@ function processQueue() {
   if (downloadQueue.length === 0 || activeDownloads >= MAX_CONCURRENT) return;
   const next = downloadQueue.shift();
   activeDownloads++;
-  next().finally(() => {
-    activeDownloads--;
-    processQueue();
-  });
+  Promise.resolve()
+    .then(next)
+    .catch((error) => console.error('[VIDEO] queued download failed:', error?.message || error))
+    .finally(() => {
+      activeDownloads--;
+      processQueue();
+    });
+}
+
+function scheduleDownload(task) {
+  const queued = activeDownloads >= MAX_CONCURRENT;
+  if (queued && downloadQueue.length >= MAX_QUEUED_DOWNLOADS) {
+    return { accepted: false, queued: true, position: null };
+  }
+  downloadQueue.push(task);
+  const position = downloadQueue.length;
+  processQueue();
+  return { accepted: true, queued, position };
 }
 
 module.exports = {
@@ -41,19 +56,13 @@ module.exports = {
   category: 'media',
   description: 'Download video from YouTube',
   usage: '.video <YouTube URL or search>',
-  _internals: { isMp4 },
+  _internals: { isMp4, scheduleDownload },
 
   async execute(sock, msg, args, extra) {
 
   const prefix = config.prefix || '.';
     if (processedMessages.has(msg.key.id)) return;
     processedMessages.set(msg.key.id, Date.now());
-
-    if (activeDownloads >= MAX_CONCURRENT) {
-      const pos = downloadQueue.length + 1;
-      extra.fail();
-      return extra.reply(`❌ _video queue is full (${activeDownloads} running) — try again in ~30s_`);
-    }
 
     const doDownload = async () => {
       let sent;
@@ -162,10 +171,13 @@ module.exports = {
       }
     };
 
-    activeDownloads++;
-    doDownload().finally(() => {
-      activeDownloads--;
-      processQueue();
-    });
+    const scheduled = scheduleDownload(doDownload);
+    if (!scheduled.accepted) {
+      extra.fail();
+      return extra.reply(`❌ _video queue is full — try again in a minute_`);
+    }
+    if (scheduled.queued) {
+      return extra.reply(`⏳ _added to the video queue (#${scheduled.position})_`);
+    }
   }
 };

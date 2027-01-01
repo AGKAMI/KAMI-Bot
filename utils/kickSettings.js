@@ -19,7 +19,7 @@ const DAY = 24 * 60 * 60 * 1000;
 const DEFAULTS = {
   enabled: true,
   inactiveWindow: 14 * DAY,   // quiet this long → named in notice + kick due
-  gracePeriod: 0,             // wait after flagging before kick (0 = same scan)
+  gracePeriod: 7 * DAY,       // give members a week to respond after a delivered notice
   minMessages: 1,             // msgs inside the window to count as active
   noticeCooldown: 7 * DAY,    // per-group spacing between notices
   maxKicksPerCycle: 10,       // default kicks per hourly cycle (groups may override)
@@ -44,10 +44,19 @@ const _load = () => {
   try {
     const raw = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
     if (raw && typeof raw === 'object') {
+      const firstSeen = {};
+      // v1 keyed firstSeen globally by member, which incorrectly carried a
+      // member's tenure from one group into every other group. Accept only the
+      // new group-scoped shape; legacy entries are safely re-seeded per group.
+      for (const [groupJid, members] of Object.entries(raw.firstSeen || {})) {
+        if (groupJid.endsWith('@g.us') && members && typeof members === 'object' && !Array.isArray(members)) {
+          firstSeen[groupJid] = members;
+        }
+      }
       return {
         global: raw.global && typeof raw.global === 'object' ? raw.global : {},
         groups: raw.groups && typeof raw.groups === 'object' ? raw.groups : {},
-        firstSeen: raw.firstSeen && typeof raw.firstSeen === 'object' ? raw.firstSeen : {},
+        firstSeen,
       };
     }
   } catch (e) {} // no file yet
@@ -55,11 +64,14 @@ const _load = () => {
 };
 
 const _save = (data) => {
+  const tempPath = `${DB_FILE}.${process.pid}.tmp`;
   try {
     fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
-    fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2));
+    fs.writeFileSync(tempPath, JSON.stringify(data, null, 2));
+    fs.renameSync(tempPath, DB_FILE);
     return true;
   } catch (e) {
+    try { fs.unlinkSync(tempPath); } catch (_) {}
     console.error('[KICK-SETTINGS] save failed:', e.message);
     return false;
   }
@@ -169,7 +181,7 @@ const update = (scope, patch) => {
     target[key] = res.value;
   }
   if (errors.length) return { ok: false, error: errors.join('; ') };
-  _save(data);
+  if (!_save(data)) return { ok: false, error: 'could not persist settings to disk' };
   return { ok: true };
 };
 
@@ -177,53 +189,50 @@ const resetGroup = (groupJid) => {
   const data = _load();
   if (!data.groups[groupJid]) return false;
   delete data.groups[groupJid];
-  _save(data);
-  return true;
+  return _save(data);
 };
 
 const resetGlobal = () => {
   const data = _load();
   data.global = {};
-  _save(data);
+  return _save(data);
 };
 
 // ── First-seen guard (new-member protection) ──────────────
-// Called once per scan pass with the WHOLE roster (batched load/save):
-//   - known members: bump `last` only (first preserved forever)
-//   - new members: first = earliest known activity ts (hintByDigits), else now
-// Kick-eligible only after first + inactiveWindow.
-const ensureFirstSeen = (variantLists, hintByDigits, now) => {
-  if (!Array.isArray(variantLists) || !variantLists.length) return;
+// Tenure is group-scoped: joining one group must never make a member appear
+// established in another. A new/legacy entry starts at `now`; old activity
+// history is not proof of when they joined this specific group.
+const ensureFirstSeen = (groupJid, variantLists, now = Date.now()) => {
+  if (!groupJid || !Array.isArray(variantLists) || !variantLists.length) return;
   const data = _load();
+  const members = data.firstSeen[groupJid] || (data.firstSeen[groupJid] = {});
   let changed = false;
   for (const variants of variantLists) {
     if (!variants || !variants.length) continue;
-    const knownKey = variants.find(d => d && data.firstSeen[d]);
+    const knownKey = variants.find(d => d && members[d]);
     if (knownKey) {
-      const cur = data.firstSeen[knownKey];
-      if (cur.last !== now) {
-        cur.last = now;
-        changed = true;
+      const cur = members[knownKey];
+      for (const d of variants) {
+        if (d && !members[d]) { members[d] = { first: cur.first, last: now }; changed = true; }
       }
+      if (cur.last !== now) { cur.last = now; changed = true; }
       continue;
     }
-    const hint = variants.map(d => hintByDigits?.[d]).find(v => Number.isFinite(v));
-    const first = hint || now;
     for (const d of variants) {
-      if (!d) continue;
-      data.firstSeen[d] = { first, last: now };
+      if (d) members[d] = { first: now, last: now };
     }
     changed = true;
   }
   if (changed) _save(data);
 };
 
-// Returns { first, last } or null if never seen
-const getFirstSeen = (digitsOrList) => {
+// Returns { first, last } or null if never seen in THIS group.
+const getFirstSeen = (groupJid, digitsOrList) => {
+  if (!groupJid) return null;
   const list = Array.isArray(digitsOrList) ? digitsOrList : [digitsOrList];
-  const data = _load();
+  const members = _load().firstSeen[groupJid] || {};
   for (const d of list) {
-    if (d && data.firstSeen[d]) return data.firstSeen[d];
+    if (d && members[d]) return members[d];
   }
   return null;
 };
@@ -232,27 +241,29 @@ const getFirstSeen = (digitsOrList) => {
 const pruneFirstSeen = (now = Date.now()) => {
   const data = _load();
   let removed = 0;
-  for (const [d, e] of Object.entries(data.firstSeen)) {
-    if (!e || !e.last || now - e.last > FIRSTSEEN_PRUNE_MS) {
-      delete data.firstSeen[d];
-      removed++;
+  for (const [groupJid, members] of Object.entries(data.firstSeen)) {
+    for (const [d, e] of Object.entries(members || {})) {
+      if (!e || !e.last || now - e.last > FIRSTSEEN_PRUNE_MS) {
+        delete members[d];
+        removed++;
+      }
     }
+    if (!Object.keys(members || {}).length) delete data.firstSeen[groupJid];
   }
   if (removed) _save(data);
   return removed;
 };
 
-// Reset the firstSeen timestamp for a member who (re)joined — so the
-// 14-day new-member protection window starts fresh instead of using a
-// stale timestamp from a previous stint in the group.
-const resetFirstSeen = (digitsList, now = Date.now()) => {
-  if (!Array.isArray(digitsList) || !digitsList.length) return false;
+// Reset only this group's tenure when a member (re)joins it.
+const resetFirstSeen = (groupJid, digitsList, now = Date.now()) => {
+  if (!groupJid || !Array.isArray(digitsList) || !digitsList.length) return false;
   const data = _load();
+  const members = data.firstSeen[groupJid] || {};
   let changed = false;
   for (const d of digitsList) {
-    if (!d || !data.firstSeen[d]) continue;
-    data.firstSeen[d].first = now;
-    data.firstSeen[d].last = now;
+    if (!d || !members[d]) continue;
+    members[d].first = now;
+    members[d].last = now;
     changed = true;
   }
   if (changed) _save(data);

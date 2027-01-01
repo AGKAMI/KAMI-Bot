@@ -40,7 +40,7 @@ module.exports = {
       stats = fs.statSync(LOG_FILE);
     } catch (e) {
       console.error('[CREW LOGS] stat failed:', e.message);
-      return extra.reply('❌ ERROR\n\nCould not read the log file: ' + e.message);
+      return extra.reply('❌ *ERROR*\n\nCould not read the log file: ' + e.message);
     }
 
     const sizeKB = (stats.size / 1024).toFixed(1);
@@ -67,7 +67,7 @@ module.exports = {
       }
     } catch (e) {
       console.error('[CREW LOGS] read failed:', e.message);
-      return extra.reply('❌ ERROR\n\nCould not read the log file: ' + e.message);
+      return extra.reply('❌ *ERROR*\n\nCould not read the log file: ' + e.message);
     }
 
     const lines = raw.split('\n').filter(Boolean);

@@ -5,7 +5,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { getTempDir } = require('./tempManager');
+const { getTempDir, isTempFileActive } = require('./tempManager');
 const config = require('../config');
 
 // Run every 1 minute — the 512MB box can hit the disk cap within one
@@ -106,6 +106,7 @@ function cleanupTempFiles(force = false) {
       const filePath = path.join(tempDir, file);
 
       try {
+        if (isTempFileActive(filePath)) continue;
         const stats = fs.statSync(filePath);
         if (stats.isDirectory()) {
           if (file === SESSION_DIR_NAME || filePath.includes(SESSION_DIR_NAME)) {
@@ -162,6 +163,7 @@ function cleanupBySize() {
     for (const file of files) {
       const filePath = path.join(tempDir, file);
       try {
+        if (isTempFileActive(filePath)) continue;
         const stats = fs.statSync(filePath);
         // Age-gate here too: only reclaim files no send can still be using
         if (stats.isFile() && file !== SESSION_DIR_NAME &&
